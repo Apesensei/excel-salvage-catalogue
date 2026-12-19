@@ -63,6 +63,7 @@ main{padding-top:18px;padding-bottom:70px;display:grid;grid-template-columns:rep
 .chips{display:flex;gap:5px;flex-wrap:wrap;grid-column:1/3;margin-top:9px}
 .chip{font-size:12px;padding:3px 8px;border-radius:99px;background:var(--na-bg);color:var(--mute);white-space:nowrap;font-weight:500}
 .chip.good{background:var(--good-bg);color:var(--good)}.chip.warn{background:var(--warn-bg);color:var(--warn)}.chip.bad{background:var(--bad-bg);color:var(--bad)}.chip.info{background:var(--info-bg);color:var(--info)}
+.shoot{grid-column:1/3;display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-top:9px;padding-top:9px;border-top:1px solid var(--line);font-size:12.5px}
 .pbar{grid-column:1/3;display:flex;height:6px;border-radius:3px;overflow:hidden;margin-top:11px;background:var(--na-bg)}
 .pbar i{display:block}
 .plegend{grid-column:1/3;font-size:12px;color:var(--mute);margin-top:4px}
@@ -147,6 +148,7 @@ ul.ask li{margin:3px 0}
   <select id="fDmg" aria-label="Damage"><option value="">Any condition</option><option value="none">No visible damage</option><option value="dmg">Damaged</option><option value="bags">Airbags deployed</option><option value="whole">Sell-whole candidates</option></select>
   <select id="fVin" aria-label="VIN"><option value="">Any VIN</option><option value="ok">VIN confirmed</option><option value="bad">VIN missing or partly read</option></select>
   <select id="fSheet" aria-label="In sheet"><option value="">In sheet or not</option><option value="in">In the sheet</option><option value="out">Not in the sheet</option></select>
+  <select id="fPhoto" aria-label="Photos needed"><option value="">Any photos</option><option value="any">Needs photos</option><option value="around">Not shot all around</option><option value="VIN">Needs VIN photo</option><option value="Interior">Needs interior or airbags</option><option value="Engine">Needs engine bay</option><option value="Odometer">Needs odometer</option></select>
   <select id="fBatch" aria-label="Photo batch"><option value="">All batches</option><option value="b1">Batch 1</option><option value="b2">Batch 2</option><option value="b3">Batch 3</option></select>
   <select id="fSort" aria-label="Sort"><option value="id">Sort: unit</option><option value="make">Sort: make</option><option value="new">Sort: newest</option><option value="old">Sort: oldest</option><option value="good">Sort: most good parts</option></select>
   <button class="reset" id="reset">Clear filters</button>
@@ -174,7 +176,7 @@ function model(c) {
 const ymm = c => [c.decoded.year || c.decoded.year_est, c.decoded.make, model(c)].filter(Boolean).join(" ");
 const specLine = c => c.spec.engine_code ? c.spec.engine_code + (c.spec.transmission_code ? " / " + c.spec.transmission_code : "") : (c.decoded.engine || "");
 const yr = c => +(String(c.decoded.year || c.decoded.year_est || "").match(/\d{4}/) || [0])[0]; // first year of a range, for sorting
-const damaged = c => c.damage.primary !== "None visible";
+const damaged = c => c.damage.primary !== "None visible"; // empty = no body photo to judge from
 const whole = c => /^Candidate/.test(c.sell_whole || "");
 const goodN = c => c.parts.filter(p => p.status === "Likely good").length;
 const sheetBasis = b => (b || "").replace(/run-1 list|run-1 car|run 1/gi, "earlier list");
@@ -194,19 +196,41 @@ function diagram(p, w) {
 const partBar = c => { const n = c.parts.length || 1; return STATUS.map(([s, cls]) => { const k = c.parts.filter(p => p.status === s).length; return k ? `<i class="${cls}" style="width:${k / n * 100}%" title="${s}: ${k}"></i>` : ""; }).join(""); };
 const hero = c => (c.photos.find(p => p.type === "front") || c.photos.find(p => !["vin","jamb"].includes(p.type)) || c.photos[0] || {}).file;
 
+// What still has to be shot, from the photo types we hold and the panels nobody could see.
+function need(c) {
+  const has = t => c.photos.some(p => p.type === t), blind = k => (c.panels[k] || {}).grade === "Not seen";
+  const twoDoor = /coupe|convertible|2-door|regular cab|cargo van/i.test([c.decoded.body, c.decoded.trim].join(" "));
+  const around = [], n = [];
+  if (!has("front") && !(has("left-front") && has("right-front"))) around.push("Front");
+  if (!has("rear") && !(has("left-rear") && has("right-rear"))) around.push("Back");
+  for (const [s, S] of [["left", "Left"], ["right", "Right"]]) {
+    const gaps = ["fender", "front door", ...(twoDoor ? [] : ["rear door"])].filter(k => blind(`${S} ${k}`));
+    if (!has(s) && !(has(s + "-front") && has(s + "-rear")) || gaps.length === 3) around.push(`${S} side`);
+    else gaps.forEach(g => around.push(`${S} ${g}`));
+  }
+  if (c.vin.check_digit !== "pass") n.push("VIN");
+  if (c.interior.v !== "Photographed") n.push("Interior + airbags"); else if (c.airbags.v === "Not seen") n.push("Dash + airbags");
+  if (c.engine_bay.v !== "Photographed") n.push("Engine bay");
+  if (!c.odometer_km && !has("odometer")) n.push("Odometer");
+  return {around, all: [...around, ...n]};
+}
+CARS.forEach(c => c.need = need(c));
+const shots = c => c.need.all.map(x => `<span class="chip${c.need.around.includes(x) ? " bad" : ""}">${esc(x)}</span>`).join("");
+
 function chips(c) {
   const a = [];
-  a.push(damaged(c) ? `<span class="chip bad">${esc(c.damage.primary)}${c.damage.secondary ? " + " + esc(c.damage.secondary) : ""}</span>` : `<span class="chip good">No visible damage</span>`);
+  a.push(!c.damage.primary ? `<span class="chip">Damage not seen yet</span>` : damaged(c) ? `<span class="chip bad">${esc(c.damage.primary)}${c.damage.secondary ? " + " + esc(c.damage.secondary) : ""}</span>` : `<span class="chip good">No visible damage</span>`);
   if (c.airbags.v === "Deployed") a.push(`<span class="chip bad">Airbags deployed</span>`);
   if (whole(c)) a.push(`<span class="chip good">Sell-whole candidate</span>`);
   if (c.vin.check_digit !== "pass") a.push(`<span class="chip warn">${c.vin.check_digit === "partial" ? "VIN partly read" : c.vin.v ? "VIN from sheet" : "No VIN photo"}</span>`);
+  if (c.need.around.length) a.push(`<span class="chip warn">Not all around</span>`);
   return a.join("");
 }
 
 function card(c) {
   const h = hero(c);
   return `<button class="card" data-id="${esc(c.id)}" aria-label="${esc(c.id + " " + ymm(c))}">
-    <div class="ph">${h ? `<img loading="lazy" decoding="async" src="${img(h, "thumb")}" alt="">` : ""}<span class="id">${esc(c.id)}</span>${c.sheet_match.yard_id ? "" : '<span class="ns">Not in sheet</span>'}<span class="n">${c.photos.length} photos</span></div>
+    <div class="ph">${h ? `<img loading="lazy" decoding="async" src="${img(h, "thumb")}" alt="">` : ""}<span class="id">${esc(c.id)}</span>${c.sheet_match.yard_id ? "" : '<span class="ns">Not in sheet</span>'}<span class="n">${c.photos.length} photo${c.photos.length === 1 ? "" : "s"}</span></div>
     <div class="cb">
       <div class="ymm">${esc(ymm(c))}</div>
       <div class="sub">${esc([c.decoded.trim, specLine(c), c.decoded.drive].filter(Boolean).join(" · ")) || "&nbsp;"}</div>
@@ -214,6 +238,7 @@ function card(c) {
       <div class="sub">${esc([c.colour, c.plate].filter(Boolean).join(" · "))}</div>
       <div class="mini">${diagram(c.panels, 54)}</div>
       <div class="chips">${chips(c)}</div>
+      ${fPhoto.value ? `<div class="shoot"><b>Shoot:</b>${shots(c)}</div>` : ""}
       <div class="pbar">${partBar(c)}</div>
       <div class="plegend">${goodN(c)} of ${c.parts.length} parts likely good</div>
     </div></button>`;
@@ -248,6 +273,7 @@ function detail(c) {
       ${ph.length ? `<div class="viewer"><img class="big" id="big" alt=""><button class="nav prev" id="pPh" aria-label="Previous photo">&lsaquo;</button><button class="nav next" id="nPh" aria-label="Next photo">&rsaquo;</button><span class="cap" id="cap"></span><a class="open" id="openFull" target="_blank" rel="noopener">Full size</a></div>
       <div class="thumbs" id="thumbs">${ph.map((p, k) => `<button data-k="${k}" aria-label="${esc(TYPE[p.type] || p.type)}"><img loading="lazy" src="${img(p.file, "thumb")}" alt=""></button>`).join("")}</div>` : ""}
       <div class="summary">${chips(c)}</div>
+      ${c.need.all.length ? `<div class="box"><h3>Photos still to take</h3><div class="summary">${shots(c)}</div></div>` : ""}
       ${c.damage.note ? `<div class="box"><h3>Condition</h3><p class="note">${esc(c.damage.note)}</p></div>` : ""}
       <div class="box"><h3>Vehicle</h3><div class="kv">${kv}</div></div>
       <div class="cols">
@@ -287,23 +313,24 @@ function open(c, push = true) {
   }
 }
 
-const F = ["q", "fMake", "fDmg", "fVin", "fSheet", "fBatch"];
+const F = ["q", "fMake", "fDmg", "fVin", "fSheet", "fPhoto", "fBatch"];
 function render() {
-  const q = $("q").value.trim().toLowerCase(), mk = fMake.value, d = fDmg.value, s = fSheet.value, vf = fVin.value, b = fBatch.value;
+  const q = $("q").value.trim().toLowerCase(), mk = fMake.value, d = fDmg.value, s = fSheet.value, vf = fVin.value, b = fBatch.value, ph = fPhoto.value;
   list = CARS.filter(c => (!mk || c.decoded.make === mk) && (!b || c.batch === b)
-    && (!d || (d === "none" && !damaged(c)) || (d === "dmg" && damaged(c)) || (d === "bags" && c.airbags.v === "Deployed") || (d === "whole" && whole(c)))
+    && (!d || (d === "none" && !damaged(c)) || (d === "dmg" && c.damage.primary && damaged(c)) || (d === "bags" && c.airbags.v === "Deployed") || (d === "whole" && whole(c)))
     && (!s || (s === "in") === !!c.sheet_match.yard_id) && (!vf || (vf === "ok") === (c.vin.check_digit === "pass"))
+    && (!ph || (ph === "any" ? c.need.all.length : ph === "around" ? c.need.around.length : c.need.all.some(x => x.startsWith(ph) || (ph === "Interior" && x.startsWith("Dash")))))
     && (!q || [c.id, c.vin.v, ymm(c), c.decoded.model, c.decoded.trim, c.plate, c.colour, c.spec.engine_code, c.spec.transmission_code, c.sheet_match.yard_id].join(" ").toLowerCase().includes(q)));
   const so = fSort.value, key = c => c.id.replace(/\d+/, n => n.padStart(4, "0"));
   list.sort(so === "make" ? (a, b) => ymm(a).replace(/^\d{4}(–\d{4}| or newer)? /, "").localeCompare(ymm(b).replace(/^\d{4}(–\d{4}| or newer)? /, ""))
     : so === "new" ? (a, b) => yr(b) - yr(a) : so === "old" ? (a, b) => (yr(a) || 9999) - (yr(b) || 9999)
-    : so === "good" ? (a, b) => goodN(b) - goodN(a) : (a, b) => key(a).localeCompare(key(b)));
+    : so === "good" ? (a, b) => goodN(b) - goodN(a) : (a, b) => (ph ? !!b.need.around.length - !!a.need.around.length : 0) || key(a).localeCompare(key(b))); // photo lists: missing sides first
   grid.innerHTML = list.length ? list.map(card).join("") + `<div class="foot">Unit numbers starting YD- are from the inventory sheet; NS- numbers are cars the photos found that the sheet doesn't list.</div>` : `<div class="empty">No cars match these filters.</div>`;
   $("count").textContent = `${list.length} of ${CARS.length} cars`;
   const any = F.some(id => $(id).value);
   $("reset").classList.toggle("show", any);
   F.slice(1).forEach(id => $(id).classList.toggle("set", !!$(id).value));
-  document.querySelectorAll(".stat").forEach(el => el.classList.toggle("on", el.dataset.f && $(el.dataset.f.split("=")[0]).value === el.dataset.f.split("=")[1]));
+  document.querySelectorAll(".stat").forEach(el => { const w = new URLSearchParams(el.dataset.f); el.classList.toggle("on", !!el.dataset.f && F.slice(1).every(id => $(id).value === (w.get(id) || ""))); });
 }
 
 const makes = [...new Set(CARS.map(c => c.decoded.make).filter(Boolean))].sort();
@@ -313,10 +340,11 @@ $("stats").innerHTML = [
   [CARS.length, "cars catalogued", ""], [CARS.filter(c => c.sheet_match.yard_id).length, "in the sheet", "fSheet=in"],
   [CARS.filter(c => !c.sheet_match.yard_id).length, "not in the sheet", "fSheet=out"], [CARS.filter(c => !damaged(c)).length, "no visible damage", "fDmg=none"],
   [CARS.filter(whole).length, "sell-whole candidates", "fDmg=whole"], [CARS.filter(c => c.airbags.v === "Deployed").length, "airbags deployed", "fDmg=bags"],
-  [CARS.filter(c => c.vin.check_digit !== "pass").length, "VINs still to read", "fVin=bad"]]
+  [CARS.filter(c => c.vin.check_digit !== "pass").length, "VINs still to read", "fVin=bad"],
+  [CARS.filter(c => c.sheet_match.yard_id && c.need.all.length).length, "sheet cars needing photos", "fSheet=in&fPhoto=any"], [CARS.filter(c => c.need.around.length).length, "not shot all around", "fPhoto=around"]]
   .map(([n, l, f]) => `<button class="stat" data-f="${f}"><b>${n}</b><span>${l}</span></button>`).join("");
 $("stats").onclick = e => { const el = e.target.closest(".stat"); if (!el) return;
-  F.forEach(id => $(id).value = ""); if (el.dataset.f) { const [id, v] = el.dataset.f.split("="); $(id).value = v; } render(); };
+  F.forEach(id => $(id).value = ""); new URLSearchParams(el.dataset.f).forEach((v, id) => $(id).value = v); render(); };
 [...F, "fSort"].forEach(id => $(id).addEventListener("input", render));
 $("reset").onclick = () => { F.forEach(id => $(id).value = ""); render(); };
 grid.addEventListener("click", e => { const el = e.target.closest(".card"); el && open(CARS.find(c => c.id === el.dataset.id)); });
