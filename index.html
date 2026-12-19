@@ -171,8 +171,9 @@ function model(c) {
   if (/^Not seen/.test(m)) return "(model not confirmed)";
   return mk && mk !== "Mazda" && m.startsWith(mk + " ") ? m.slice(mk.length + 1) : m;
 }
-const ymm = c => [c.decoded.year, c.decoded.make, model(c)].filter(Boolean).join(" ");
+const ymm = c => [c.decoded.year || c.decoded.year_est, c.decoded.make, model(c)].filter(Boolean).join(" ");
 const specLine = c => c.spec.engine_code ? c.spec.engine_code + (c.spec.transmission_code ? " / " + c.spec.transmission_code : "") : (c.decoded.engine || "");
+const yr = c => +(String(c.decoded.year || c.decoded.year_est || "").match(/\d{4}/) || [0])[0]; // first year of a range, for sorting
 const damaged = c => c.damage.primary !== "None visible";
 const whole = c => /^Candidate/.test(c.sell_whole || "");
 const goodN = c => c.parts.filter(p => p.status === "Likely good").length;
@@ -198,7 +199,7 @@ function chips(c) {
   a.push(damaged(c) ? `<span class="chip bad">${esc(c.damage.primary)}${c.damage.secondary ? " + " + esc(c.damage.secondary) : ""}</span>` : `<span class="chip good">No visible damage</span>`);
   if (c.airbags.v === "Deployed") a.push(`<span class="chip bad">Airbags deployed</span>`);
   if (whole(c)) a.push(`<span class="chip good">Sell-whole candidate</span>`);
-  if (c.vin.check_digit !== "pass") a.push(`<span class="chip warn">${c.vin.check_digit === "partial" ? "VIN partly read" : "No VIN photo"}</span>`);
+  if (c.vin.check_digit !== "pass") a.push(`<span class="chip warn">${c.vin.check_digit === "partial" ? "VIN partly read" : c.vin.v ? "VIN from sheet" : "No VIN photo"}</span>`);
   return a.join("");
 }
 
@@ -225,7 +226,7 @@ function detail(c) {
   const panelRows = Object.entries(c.panels).map(([k, v]) => `<tr><td>${esc(k)}</td><td><span class="st ${GRADE[v.grade] || "na"}">${esc(v.grade)}</span>${v.note ? ` <span class="pnote">· ${esc(v.note)}</span>` : ""} <span class="ref">${esc(v.photo || "")}</span></td></tr>`).join("")
     + (c.extra_damage || []).map(x => `<tr><td>${esc(x.part)}</td><td><span class="st bad">${esc(x.grade)}</span> <span class="pnote">· ${esc(x.note)}</span></td></tr>`).join("");
   const parts = STATUS.map(([s, cls, st]) => { const ps = c.parts.filter(p => p.status === s); return ps.length ? `<details class="parts"${s === "Likely good" ? " open" : ""}><summary><i class="${cls}"></i>${s} <em>${ps.length}</em></summary><table>${ps.map(p => `<tr><td>${esc(p.part)}</td><td class="pnote">${esc(p.why)}</td></tr>`).join("")}</table></details>` : ""; }).join("");
-  const kv = [["VIN", c.vin.v || "not read", "mono"], ["VIN check", c.vin.check_digit === "pass" ? "check digit passes" : c.vin.check_digit], ["VIN read from", c.vin.src], ["Door sticker", c.vin.jamb_match],
+  const kv = [["Year", c.decoded.year_why && `${c.decoded.year || c.decoded.year_est} · ${c.decoded.year_why}`], ["VIN", c.vin.v || "not read", "mono"], ["VIN check", c.vin.check_digit === "pass" ? "check digit passes" : c.vin.check_digit], ["VIN read from", c.vin.src], ["Door sticker", c.vin.jamb_match],
     ["In the sheet", c.sheet_match.yard_id ? `Yes, ${c.sheet_match.yard_id} (${sheetBasis(c.sheet_match.basis)})` : "No" + (c.sheet_match.maybe ? `, possibly ${c.sheet_match.maybe.join(" or ")} (same model and colour, confirm by VIN)` : "")],
     ["Engine", [c.decoded.engine, c.spec.engine_code && "code " + c.spec.engine_code].filter(Boolean).join(" · ")],
     ["Transmission", [c.spec.transmission || c.decoded.transmission, c.spec.transmission_code && "code " + c.spec.transmission_code].filter(Boolean).join(" · ")],
@@ -294,8 +295,8 @@ function render() {
     && (!s || (s === "in") === !!c.sheet_match.yard_id) && (!vf || (vf === "ok") === (c.vin.check_digit === "pass"))
     && (!q || [c.id, c.vin.v, ymm(c), c.decoded.model, c.decoded.trim, c.plate, c.colour, c.spec.engine_code, c.spec.transmission_code, c.sheet_match.yard_id].join(" ").toLowerCase().includes(q)));
   const so = fSort.value, key = c => c.id.replace(/\d+/, n => n.padStart(4, "0"));
-  list.sort(so === "make" ? (a, b) => ymm(a).replace(/^\d+ /, "").localeCompare(ymm(b).replace(/^\d+ /, ""))
-    : so === "new" ? (a, b) => (b.decoded.year || 0) - (a.decoded.year || 0) : so === "old" ? (a, b) => (a.decoded.year || 9999) - (b.decoded.year || 9999)
+  list.sort(so === "make" ? (a, b) => ymm(a).replace(/^\d{4}(–\d{4}| or newer)? /, "").localeCompare(ymm(b).replace(/^\d{4}(–\d{4}| or newer)? /, ""))
+    : so === "new" ? (a, b) => yr(b) - yr(a) : so === "old" ? (a, b) => (yr(a) || 9999) - (yr(b) || 9999)
     : so === "good" ? (a, b) => goodN(b) - goodN(a) : (a, b) => key(a).localeCompare(key(b)));
   grid.innerHTML = list.length ? list.map(card).join("") + `<div class="foot">Unit numbers starting YD- are from the inventory sheet; NS- numbers are cars the photos found that the sheet doesn't list.</div>` : `<div class="empty">No cars match these filters.</div>`;
   $("count").textContent = `${list.length} of ${CARS.length} cars`;

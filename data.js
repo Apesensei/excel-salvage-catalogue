@@ -2331,9 +2331,11 @@ window.CARS = [
    "trim": null,
    "body": "SUV",
    "engine": null,
-   "drive": null,
+   "drive": "AWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2013\u20132017",
+   "year_why": "facelift front end and LED tail lamps; 2015 if it is YD-128 (sheet VIN)"
   },
   "plate": null,
   "colour": "Grey",
@@ -2624,6 +2626,11 @@ window.CARS = [
     "why": "not run yet"
    },
    {
+    "part": "Transfer case / rear differential",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
     "part": "Front knuckle + strut, left",
     "status": "Likely good",
     "why": "corner undamaged"
@@ -2763,7 +2770,9 @@ window.CARS = [
    "engine": null,
    "drive": null,
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2010\u20132013",
+   "year_why": "second-generation sedan body"
   },
   "plate": "HUU289",
   "colour": "Silver/grey",
@@ -4538,10 +4547,10 @@ window.CARS = [
    "conf": "medium"
   },
   "vin": {
-   "v": "5FPYK3F?2JB501479",
-   "src": "photo:IMG_5253 (dash plate, hologram overlay). Char 8 unclear (3 or 8 shape); the only digit that passes is 3 -> 5FPYK3F32JB501479 (decodes 2018 Ridgeline LX AWD). Not confirmed.",
-   "conf": "medium",
-   "check_digit": "partial",
+   "v": "5FPYK3F32JB501479",
+   "src": "photo IMG_5253 + sheet: read 5FPYK3F?2JB501479; the sheet VIN fits every readable character and passes the check digit",
+   "conf": "high",
+   "check_digit": "pass",
    "candidates": [
     "5FPYK3F32JB501479",
     "5FPYK3FC2JB501479",
@@ -4552,15 +4561,15 @@ window.CARS = [
    "jamb_match": "not photographed"
   },
   "decoded": {
-   "year": null,
+   "year": 2018,
    "make": "Honda",
    "model": "Ridgeline",
-   "trim": null,
-   "body": "Pickup (crew cab)",
-   "engine": null,
-   "drive": null,
-   "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "trim": "LX",
+   "body": "Pickup",
+   "engine": "3.5L V6 (J35Y6)",
+   "drive": "4WD",
+   "transmission": "6-speed Automatic",
+   "src": "decoder:vPIC"
   },
   "plate": null,
   "colour": "Black",
@@ -4821,12 +4830,12 @@ window.CARS = [
     "why": "front end hit"
    },
    {
-    "part": "Engine",
+    "part": "Engine 3.5L V6 (J35Y6)",
     "status": "Not tested",
     "why": "not run yet"
    },
    {
-    "part": "Transmission",
+    "part": "Transmission 6-speed Automatic",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -4847,6 +4856,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Transfer case / rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -4908,10 +4922,18 @@ window.CARS = [
   ],
   "ask": [
    "VIN char 8 unreadable (IMG_5253): read the door-jamb sticker; best fit 5FPYK3F32JB501479.",
-   "Interior, airbags, radiator behind the bumper, odometer, keys."
+   "Interior, airbags, radiator behind the bumper, odometer, keys.",
+   "Transmission not pinned down: check the shifter (manual/auto) or the gearbox tag"
   ],
   "gps": null,
-  "spec": {},
+  "spec": {
+   "engine_code": "J35Y6",
+   "engine": "3.5L V6",
+   "transmission": "6-speed automatic",
+   "transmission_code": null,
+   "src": "VIN decode (NHTSA vPIC) + model knowledge",
+   "conf": "high"
+  },
   "photos": [
    {
     "file": "IMG_5252",
@@ -6352,8 +6374,8 @@ window.CARS = [
    "conf": "high"
   },
   "vin": {
-   "v": null,
-   "src": "no VIN photo",
+   "v": "5N1AT2MV2LC706995",
+   "src": "from the sheet (plate matches); VIN plate not photographed yet",
    "conf": "",
    "check_digit": "no VIN photo",
    "candidates": [],
@@ -6361,15 +6383,15 @@ window.CARS = [
    "jamb_match": "not photographed"
   },
   "decoded": {
-   "year": null,
+   "year": 2020,
    "make": "Nissan",
    "model": "Rogue",
-   "trim": null,
-   "body": "SUV",
-   "engine": null,
-   "drive": null,
+   "trim": "SV (badge)",
+   "body": "Crossover Utility Vehicle [CUV]",
+   "engine": "2.5L",
+   "drive": "4WD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "decoder:vPIC"
   },
   "plate": "HNP318",
   "colour": "Black",
@@ -6630,7 +6652,7 @@ window.CARS = [
     "why": "front end hit"
    },
    {
-    "part": "Engine",
+    "part": "Engine 2.5L",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -6656,6 +6678,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Transfer case / rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -6721,7 +6748,15 @@ window.CARS = [
    "Look for the key/fob: dash was lit in IMG_5294."
   ],
   "gps": null,
-  "spec": {},
+  "spec": {
+   "engine_code": "QR25DE",
+   "engine": "2.5L I4",
+   "transmission": "CVT (Xtronic)",
+   "transmission_code": "JF016E (RE0F10D)",
+   "src": "VIN decode (NHTSA vPIC) + model knowledge",
+   "conf": "high",
+   "note": "same T32 body as the 2015 Rogue in specs_d"
+  },
   "photos": [
    {
     "file": "IMG_5288",
@@ -7712,10 +7747,12 @@ window.CARS = [
    "model": "Rogue",
    "trim": null,
    "body": "SUV",
-   "engine": null,
-   "drive": null,
+   "engine": "2.5L I4",
+   "drive": "AWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2011\u20132013",
+   "year_why": "facelift grille on the first-generation body"
   },
   "plate": null,
   "colour": "White",
@@ -7976,7 +8013,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 2.5L I4",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -8002,6 +8039,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Transfer case / rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -8140,10 +8182,12 @@ window.CARS = [
    "model": "Accord Coupe",
    "trim": null,
    "body": "Coupe",
-   "engine": null,
+   "engine": "3.5L V6",
    "drive": null,
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2011\u20132012",
+   "year_why": "facelift grille and tail lamps on the 8th-generation coupe; V6 badge"
   },
   "plate": "BRS20L",
   "colour": "Black",
@@ -8404,7 +8448,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 3.5L V6",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -10005,15 +10049,17 @@ window.CARS = [
    "jamb_match": "not photographed"
   },
   "decoded": {
-   "year": null,
+   "year": 2009,
    "make": "Toyota",
    "model": "Camry",
    "trim": null,
    "body": "Sedan",
    "engine": null,
-   "drive": null,
+   "drive": "FWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": null,
+   "year_why": "10th VIN character reads 9 (IMG_5370)"
   },
   "plate": "GFZ340",
   "colour": "Grey",
@@ -10362,10 +10408,20 @@ window.CARS = [
   "ask": [
    "VIN mostly unreadable through the shattered windshield (IMG_5370): shoot the door-jamb sticker. Pattern looks like a 2009 Camry SE 2.4 (xxxxE46K19...5331).",
    "Odometer not read.",
-   "Photos #193-195 (IMG_5376-5378) are past this reader's range end but belong to this car."
+   "Photos #193-195 (IMG_5376-5378) are past this reader's range end but belong to this car.",
+   "Transmission not pinned down: check the shifter (manual/auto) or the gearbox tag (engine is 2.4L (2AZ-FE) or 3.5L V6 (2GR-FE): the VIN character that says which is hidden)"
   ],
   "gps": null,
-  "spec": {},
+  "spec": {
+   "engine_code": null,
+   "engine": null,
+   "transmission": null,
+   "transmission_code": null,
+   "src": "VIN decode (NHTSA vPIC) + model knowledge",
+   "conf": "low",
+   "drive": "FWD",
+   "note": "engine is 2.4L (2AZ-FE) or 3.5L V6 (2GR-FE): the VIN character that says which is hidden"
+  },
   "photos": [
    {
     "file": "IMG_5369",
@@ -10913,10 +10969,12 @@ window.CARS = [
    "model": "Impreza",
    "trim": null,
    "body": "Hatchback",
-   "engine": null,
-   "drive": null,
+   "engine": "2.0L H4",
+   "drive": "AWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2020\u20132023",
+   "year_why": "facelift grille and lamps on the 5th-generation hatchback"
   },
   "plate": "GVH855",
   "colour": "Blue",
@@ -11177,7 +11235,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 2.0L H4",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -11203,6 +11261,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -11375,15 +11438,15 @@ window.CARS = [
    "jamb_match": "not photographed"
   },
   "decoded": {
-   "year": null,
+   "year": 2013,
    "make": "Volkswagen",
    "model": "Tiguan",
    "trim": null,
-   "body": "SUV",
+   "body": "Sport Utility Vehicle [SUV]/Multipurpose Vehicle [MPV]",
    "engine": null,
    "drive": null,
-   "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "transmission": "Automatic",
+   "src": "decoder:vPIC"
   },
   "plate": null,
   "colour": "Black",
@@ -11634,7 +11697,7 @@ window.CARS = [
     "why": "not run yet"
    },
    {
-    "part": "Transmission",
+    "part": "Transmission Automatic",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -11716,10 +11779,19 @@ window.CARS = [
   ],
   "ask": [
    "VIN mostly unreadable (water on glass): rephoto dash plate or read door-jamb sticker. Partial read WVGH??AX3DW5989?? from IMG_5429.",
-   "Door-jamb sticker for paint code. Start test and keys."
+   "Door-jamb sticker for paint code. Start test and keys.",
+   "Transmission not pinned down: check the shifter (manual/auto) or the gearbox tag (FWD uses 09G, 4MOTION uses 09M; check for rear driveshaft)"
   ],
   "gps": null,
-  "spec": {},
+  "spec": {
+   "engine_code": "CCTA",
+   "engine": "2.0L I4 TSI turbo",
+   "transmission": "6-speed automatic (Aisin Tiptronic)",
+   "transmission_code": null,
+   "src": "VIN decode (NHTSA vPIC) + model knowledge",
+   "conf": "medium",
+   "note": "FWD uses 09G, 4MOTION uses 09M; check for rear driveshaft"
+  },
   "photos": [
    {
     "file": "IMG_5427",
@@ -11811,13 +11883,15 @@ window.CARS = [
   "decoded": {
    "year": null,
    "make": "Mazda",
-   "model": "Not seen (newer Mazda: SKYACTIV-G cover, R-1234yf A/C label, mesh grille; likely CX-5/CX-30/Mazda3 2018+)",
+   "model": "CX-5 (likely)",
    "trim": null,
    "body": "Not seen",
    "engine": null,
    "drive": null,
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2017 or newer",
+   "year_why": "engine bay only: A/C label code KD45 (a CX-5 part prefix) and the mesh grille used from 2017"
   },
   "plate": null,
   "colour": "Grey (Polymetal/Machine grey style)",
@@ -16622,10 +16696,12 @@ window.CARS = [
    "model": "Delica Space Gear",
    "trim": null,
    "body": "Van",
-   "engine": null,
+   "engine": "3.0L V6",
    "drive": null,
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "1997\u20132006",
+   "year_why": "facelift front lamps; Japanese import, so the build plate is needed for the exact year"
   },
   "plate": "PEH74",
   "colour": "Silver/grey two-tone",
@@ -16872,7 +16948,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 3.0L V6",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -18830,10 +18906,7 @@ window.CARS = [
   "sheet_match": {
    "yard_id": null,
    "basis": "no VIN or plate match in the sheet or run-1 list",
-   "conf": "high",
-   "maybe": [
-    "YD-096"
-   ]
+   "conf": "high"
   },
   "vin": {
    "v": null,
@@ -18845,10 +18918,12 @@ window.CARS = [
    "model": "Civic",
    "trim": null,
    "body": "Coupe",
-   "engine": null,
+   "engine": "1.7L I4",
    "drive": null,
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2004\u20132005",
+   "year_why": "facelift lamps on the 2001-2005 coupe"
   },
   "plate": "3645S",
   "colour": "Black",
@@ -19095,7 +19170,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 1.7L I4",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -19249,7 +19324,9 @@ window.CARS = [
    "engine": null,
    "drive": null,
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2004\u20132005",
+   "year_why": "sheet VIN reads 2005, sheet year column says 2004; that VIN has a typo (fails its check digit)"
   },
   "plate": "BWDK307",
   "colour": "Silver",
@@ -20930,7 +21007,9 @@ window.CARS = [
    "engine": null,
    "drive": null,
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2012\u20132017",
+   "year_why": "the only Verano body sold here"
   },
   "plate": null,
   "colour": "Dark grey",
@@ -24200,7 +24279,9 @@ window.CARS = [
    "engine": null,
    "drive": null,
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2008\u20132010",
+   "year_why": "pre-facelift grille, interior and tail lamps"
   },
   "plate": "EFN604",
   "colour": "Black",
@@ -27820,15 +27901,15 @@ window.CARS = [
    "note": "chars 1-13 read 2HGFA164X8H02 (13th '2' medium); char 14 looks like 6 (low); chars 15-17 unreadable. 4 unknowns: too many to fill by check digit."
   },
   "decoded": {
-   "year": null,
+   "year": 2008,
    "make": "Honda",
    "model": "Civic",
-   "trim": null,
-   "body": "Sedan",
-   "engine": null,
-   "drive": null,
-   "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "trim": "DX-G w/ Cruise Control",
+   "body": "Sedan/Saloon",
+   "engine": "1.8L I4 (R18A1)",
+   "drive": "FWD",
+   "transmission": "5-speed Automatic",
+   "src": "decoder:vPIC"
   },
   "plate": null,
   "colour": "Blue",
@@ -28081,12 +28162,12 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 1.8L I4 (R18A1)",
     "status": "Not tested",
     "why": "not run yet"
    },
    {
-    "part": "Transmission",
+    "part": "Transmission 5-speed Automatic",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -28175,7 +28256,15 @@ window.CARS = [
    44.710095,
    -63.608178
   ],
-  "spec": {},
+  "spec": {
+   "engine_code": "R18A1",
+   "engine": "1.8L I4 SOHC i-VTEC",
+   "transmission": "5-speed automatic",
+   "transmission_code": "SPCA",
+   "src": "VIN decode (NHTSA vPIC) + model knowledge",
+   "conf": "medium",
+   "drive": "FWD"
+  },
   "photos": [
    {
     "file": "IMG_0505",
@@ -29600,10 +29689,12 @@ window.CARS = [
    "model": "Mustang",
    "trim": null,
    "body": "Coupe",
-   "engine": null,
+   "engine": "4.0L V6",
    "drive": null,
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2005\u20132009",
+   "year_why": "fifth-generation body before the 2010 redesign"
   },
   "plate": "KCU272",
   "colour": "Silver",
@@ -29853,7 +29944,7 @@ window.CARS = [
     "why": "front end hit"
    },
    {
-    "part": "Engine",
+    "part": "Engine 4.0L V6",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -30898,10 +30989,12 @@ window.CARS = [
    "model": "Elantra",
    "trim": null,
    "body": "Sedan",
-   "engine": null,
-   "drive": null,
+   "engine": "1.8L I4",
+   "drive": "FWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2011\u20132013",
+   "year_why": "pre-facelift tail lamps on the 2011-2016 body"
   },
   "plate": null,
   "colour": "Grey",
@@ -31153,7 +31246,7 @@ window.CARS = [
     "why": "front end hit"
    },
    {
-    "part": "Engine",
+    "part": "Engine 1.8L I4",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -31299,15 +31392,15 @@ window.CARS = [
    "jamb_match": "not photographed"
   },
   "decoded": {
-   "year": null,
+   "year": 2016,
    "make": "Hyundai",
    "model": "Sonata",
-   "trim": null,
-   "body": "Sedan",
-   "engine": null,
-   "drive": null,
+   "trim": "Sport Tech (badge)",
+   "body": "Sedan/Saloon",
+   "engine": "2.4L I4 (DOHC GDI THETA-II)",
+   "drive": "FWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "decoder:vPIC"
   },
   "plate": null,
   "colour": "Black",
@@ -31556,7 +31649,7 @@ window.CARS = [
     "why": "front end hit"
    },
    {
-    "part": "Engine",
+    "part": "Engine 2.4L I4 (DOHC GDI THETA-II)",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -31649,7 +31742,15 @@ window.CARS = [
    44.710187,
    -63.607975
   ],
-  "spec": {},
+  "spec": {
+   "engine_code": "G4KJ (Theta II 2.4 GDI)",
+   "engine": "2.4L I4 GDI",
+   "transmission": "6-speed automatic",
+   "transmission_code": "A6MF2",
+   "src": "VIN decode (NHTSA vPIC) + model knowledge",
+   "conf": "medium",
+   "drive": "FWD"
+  },
   "photos": [
    {
     "file": "IMG_0565",
@@ -32584,15 +32685,17 @@ window.CARS = [
    "jamb_match": "not photographed"
   },
   "decoded": {
-   "year": null,
+   "year": 2015,
    "make": "Chevrolet",
    "model": "Cruze",
    "trim": null,
    "body": "Sedan",
    "engine": null,
-   "drive": null,
+   "drive": "FWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": null,
+   "year_why": "10th VIN character reads F (IMG_0589)"
   },
   "plate": null,
   "colour": "Red",
@@ -32928,13 +33031,23 @@ window.CARS = [
   "ask": [
    "VIN characters 1-7 unreadable: see IMG_0589. Door-jamb sticker would settle it.",
    "Left side doors not photographed.",
-   "Interior + airbag check, odometer and start test once keys are found."
+   "Interior + airbag check, odometer and start test once keys are found.",
+   "Transmission not pinned down: check the shifter (manual/auto) or the gearbox tag (engine from a faint VIN character and the LT badge; 6T40 automatic or 6-speed manual)"
   ],
   "gps": [
    44.710092,
    -63.60812
   ],
-  "spec": {},
+  "spec": {
+   "engine_code": "LUV",
+   "engine": "1.4L I4 turbo",
+   "transmission": null,
+   "transmission_code": null,
+   "src": "VIN decode (NHTSA vPIC) + model knowledge",
+   "conf": "low",
+   "drive": "FWD",
+   "note": "engine from a faint VIN character and the LT badge; 6T40 automatic or 6-speed manual"
+  },
   "photos": [
    {
     "file": "IMG_0587",
@@ -33912,10 +34025,10 @@ window.CARS = [
    "conf": "medium"
   },
   "vin": {
-   "v": "5YFBPRBE6LP03296?",
-   "src": "photo:IMG_0612 (dash plate through windshield; last character lost in glare)",
-   "conf": "medium",
-   "check_digit": "partial",
+   "v": "5YFBPRBE6LP032964",
+   "src": "photo IMG_0612 + sheet: read 5YFBPRBE6LP03296?; the sheet VIN fits every readable character and passes the check digit",
+   "conf": "high",
+   "check_digit": "pass",
    "candidates": [
     "5YFBPRBE6LP032964",
     "5YFBPRBE6LP03296D",
@@ -33926,15 +34039,15 @@ window.CARS = [
    "jamb_match": "not photographed"
   },
   "decoded": {
-   "year": null,
+   "year": 2020,
    "make": "Toyota",
    "model": "Corolla",
-   "trim": null,
-   "body": "Sedan",
-   "engine": null,
-   "drive": null,
+   "trim": "LE",
+   "body": "Sedan/Saloon",
+   "engine": "1.8L I4 (2ZR-FAE)",
+   "drive": "FWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "decoder:vPIC"
   },
   "plate": "HRD479",
   "colour": "Black",
@@ -34195,7 +34308,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 1.8L I4 (2ZR-FAE)",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -34281,13 +34394,22 @@ window.CARS = [
    }
   ],
   "ask": [
-   "Last VIN character unreadable (glare): see IMG_0612. Only all-digit option is 5YFBPRBE6LP032964; check door jamb sticker to confirm. Interior/airbags, odometer, keys."
+   "Last VIN character unreadable (glare): see IMG_0612. Only all-digit option is 5YFBPRBE6LP032964; check door jamb sticker to confirm. Interior/airbags, odometer, keys.",
+   "Transmission not pinned down: check the shifter (manual/auto) or the gearbox tag"
   ],
   "gps": [
    44.710072,
    -63.60808
   ],
-  "spec": {},
+  "spec": {
+   "engine_code": "2ZR-FAE",
+   "engine": "1.8L I4",
+   "transmission": "CVT",
+   "transmission_code": null,
+   "src": "VIN decode (NHTSA vPIC) + model knowledge",
+   "conf": "medium",
+   "drive": "FWD"
+  },
   "photos": [
    {
     "file": "IMG_0610",
@@ -36598,10 +36720,12 @@ window.CARS = [
    "model": "X1",
    "trim": null,
    "body": "SUV",
-   "engine": null,
-   "drive": null,
+   "engine": "2.0L I4 turbo",
+   "drive": "AWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2012\u20132015",
+   "year_why": "first-generation X1, xDrive28i badge"
   },
   "plate": null,
   "colour": "Grey",
@@ -36862,7 +36986,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 2.0L I4 turbo",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -36888,6 +37012,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Transfer case / rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -37460,9 +37589,11 @@ window.CARS = [
    "trim": null,
    "body": "Sedan",
    "engine": null,
-   "drive": null,
+   "drive": "FWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2011\u20132014",
+   "year_why": "sixth-generation (YF) body"
   },
   "plate": null,
   "colour": "Grey",
@@ -37887,10 +38018,12 @@ window.CARS = [
    "model": "Highlander",
    "trim": null,
    "body": "SUV",
-   "engine": null,
-   "drive": null,
+   "engine": "3.3L V6",
+   "drive": "4WD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2004\u20132007",
+   "year_why": "facelift front on the first generation; V6 4WD badge"
   },
   "plate": "HTV842",
   "colour": "Blue",
@@ -38134,7 +38267,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 3.3L V6",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -38160,6 +38293,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Transfer case / rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -38287,10 +38425,12 @@ window.CARS = [
    "model": "Accent",
    "trim": null,
    "body": "Sedan",
-   "engine": null,
-   "drive": null,
+   "engine": "1.6L I4",
+   "drive": "FWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2012\u20132017",
+   "year_why": "2012-2017 sedan body; the front end that would narrow it is gone"
   },
   "plate": "HNM353",
   "colour": "Grey",
@@ -38533,7 +38673,7 @@ window.CARS = [
     "why": "front end hit"
    },
    {
-    "part": "Engine",
+    "part": "Engine 1.6L I4",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -39173,10 +39313,12 @@ window.CARS = [
    "model": "Elantra",
    "trim": null,
    "body": "Sedan",
-   "engine": null,
-   "drive": null,
+   "engine": "2.0L I4",
+   "drive": "FWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2007\u20132010",
+   "year_why": "2007-2010 (HD) body"
   },
   "plate": "HBK071",
   "colour": "Black",
@@ -39416,7 +39558,7 @@ window.CARS = [
     "why": "front end hit"
    },
    {
-    "part": "Engine",
+    "part": "Engine 2.0L I4",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -40011,10 +40153,12 @@ window.CARS = [
    "model": "CR-V",
    "trim": null,
    "body": "SUV",
-   "engine": null,
-   "drive": null,
+   "engine": "1.5L I4 turbo",
+   "drive": "AWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2020\u20132022",
+   "year_why": "facelift bumpers and lamps on the fifth generation"
   },
   "plate": "GUM683",
   "colour": "Black",
@@ -40261,7 +40405,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 1.5L I4 turbo",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -40287,6 +40431,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Transfer case / rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -40866,8 +41015,8 @@ window.CARS = [
    "conf": "high"
   },
   "vin": {
-   "v": null,
-   "src": "",
+   "v": "5N1AT2MV6GC755249",
+   "src": "from the sheet (plate matches); VIN plate not photographed yet",
    "conf": "",
    "check_digit": "no VIN photo",
    "candidates": [],
@@ -40875,15 +41024,15 @@ window.CARS = [
    "jamb_match": "not photographed"
   },
   "decoded": {
-   "year": null,
+   "year": 2016,
    "make": "Nissan",
    "model": "Rogue",
-   "trim": null,
-   "body": "SUV",
-   "engine": null,
-   "drive": null,
+   "trim": "SV (badge)",
+   "body": "Crossover Utility Vehicle [CUV]",
+   "engine": "2.5L I4",
+   "drive": "4WD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "decoder:vPIC"
   },
   "plate": "GPC594",
   "colour": "Red",
@@ -41136,7 +41285,7 @@ window.CARS = [
     "why": "front end hit"
    },
    {
-    "part": "Engine",
+    "part": "Engine 2.5L I4",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -41162,6 +41311,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Transfer case / rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -41231,7 +41385,14 @@ window.CARS = [
    44.709975,
    -63.608025
   ],
-  "spec": {},
+  "spec": {
+   "engine_code": "QR25DE",
+   "engine": "2.5L I4",
+   "transmission": "CVT (Xtronic)",
+   "transmission_code": "JF016E (RE0F10D)",
+   "src": "VIN decode (NHTSA vPIC) + model knowledge",
+   "conf": "high"
+  },
   "photos": [
    {
     "file": "IMG_0722",
@@ -42179,10 +42340,12 @@ window.CARS = [
    "model": "Grand Caravan",
    "trim": null,
    "body": "Minivan",
-   "engine": null,
-   "drive": null,
+   "engine": "3.6L V6",
+   "drive": "FWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2011\u20132020",
+   "year_why": "2011+ grille and 3.6L engine cover"
   },
   "plate": "HGB635",
   "colour": "Black",
@@ -42429,7 +42592,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 3.6L V6",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -46349,10 +46512,12 @@ window.CARS = [
    "model": "Yaris",
    "trim": null,
    "body": "Hatchback (5-door)",
-   "engine": null,
-   "drive": null,
+   "engine": "1.5L I4",
+   "drive": "FWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2006\u20132011",
+   "year_why": "2006-2011 hatchback body"
   },
   "plate": null,
   "colour": "Light blue",
@@ -46599,7 +46764,7 @@ window.CARS = [
     "why": "front end hit"
    },
    {
-    "part": "Engine",
+    "part": "Engine 1.5L I4",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -48083,10 +48248,7 @@ window.CARS = [
   "sheet_match": {
    "yard_id": null,
    "basis": "no VIN or plate match in the sheet or run-1 list",
-   "conf": "high",
-   "maybe": [
-    "YD-178"
-   ]
+   "conf": "high"
   },
   "vin": {
    "v": null,
@@ -48103,10 +48265,12 @@ window.CARS = [
    "model": "Focus",
    "trim": null,
    "body": "Sedan",
-   "engine": null,
-   "drive": null,
+   "engine": "2.0L I4",
+   "drive": "FWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2012\u20132018",
+   "year_why": "third-generation sedan body; the front end that would narrow it is gone"
   },
   "plate": null,
   "colour": "Black",
@@ -48342,7 +48506,7 @@ window.CARS = [
     "why": "front end hit"
    },
    {
-    "part": "Engine",
+    "part": "Engine 2.0L I4",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -49521,10 +49685,12 @@ window.CARS = [
    "model": "Impreza",
    "trim": null,
    "body": "Sedan",
-   "engine": null,
-   "drive": null,
+   "engine": "2.5L H4",
+   "drive": "AWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2008\u20132011",
+   "year_why": "third-generation sedan body"
   },
   "plate": "HVM003",
   "colour": "Black",
@@ -49767,7 +49933,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 2.5L H4",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -49793,6 +49959,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -50347,10 +50518,12 @@ window.CARS = [
    "model": "Grand Cherokee SRT",
    "trim": null,
    "body": "SUV",
-   "engine": null,
-   "drive": null,
+   "engine": "6.4L V8",
+   "drive": "4WD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2017\u20132021",
+   "year_why": "SRT with the 2017+ front end; 2020 if it is YD-089 (its sheet VIN decodes as a 2020 SRT once an 8 is read as a D)"
   },
   "plate": null,
   "colour": "Grey",
@@ -50593,7 +50766,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 6.4L V8",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -50619,6 +50792,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Transfer case / rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -53409,7 +53587,9 @@ window.CARS = [
    "engine": null,
    "drive": null,
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2003 or newer",
+   "year_why": "2003+ Savana front end"
   },
   "plate": "GTR438",
   "colour": "White",
@@ -54229,10 +54409,12 @@ window.CARS = [
    "model": "Mazda3 Sport (hatchback)",
    "trim": null,
    "body": "Hatchback",
-   "engine": null,
-   "drive": null,
+   "engine": "2.5L I4",
+   "drive": "FWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2010\u20132011",
+   "year_why": "pre-facelift front bumper on the 2010-2013 hatchback, 2.5 badge; 2011 if it is YD-188 (sheet VIN)"
   },
   "plate": null,
   "colour": "White",
@@ -54478,7 +54660,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 2.5L I4",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -55049,15 +55231,15 @@ window.CARS = [
    "jamb_match": "jamb is the only VIN photo"
   },
   "decoded": {
-   "year": null,
+   "year": 2012,
    "make": "Ford",
    "model": "F-350 Super Duty",
-   "trim": null,
-   "body": "Pickup (SuperCab, long bed)",
-   "engine": null,
-   "drive": null,
+   "trim": "XLT (badge)",
+   "body": null,
+   "engine": "6.7L V8",
+   "drive": "4WD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "decoder:vPIC (partial) + model seen in photos"
   },
   "plate": null,
   "colour": "White",
@@ -55307,7 +55489,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 6.7L V8",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -55333,6 +55515,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Transfer case / rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -55400,7 +55587,14 @@ window.CARS = [
    44.710143,
    -63.60734
   ],
-  "spec": {},
+  "spec": {
+   "engine_code": "6.7 Power Stroke",
+   "engine": "6.7L V8 diesel",
+   "transmission": "6-speed automatic (TorqShift)",
+   "transmission_code": "6R140",
+   "src": "VIN decode (NHTSA vPIC) + model knowledge",
+   "conf": "high"
+  },
   "photos": [
    {
     "file": "IMG_0941",
@@ -55475,9 +55669,11 @@ window.CARS = [
    "trim": null,
    "body": "Pickup (Crew Cab)",
    "engine": null,
-   "drive": null,
+   "drive": "4WD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2013\u20132018",
+   "year_why": "2013+ dash and screen on the 2009-2018 body"
   },
   "plate": "FRR782",
   "colour": "Dark grey",
@@ -55751,6 +55947,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Transfer case / rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -56295,10 +56496,12 @@ window.CARS = [
    "model": "Sienna",
    "trim": null,
    "body": "Minivan",
-   "engine": null,
+   "engine": "3.5L V6",
    "drive": null,
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2011\u20132017",
+   "year_why": "2011-2017 SE front and tail lamps"
   },
   "plate": "9GED943",
   "colour": "Black",
@@ -56559,7 +56762,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 3.5L V6",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -58196,13 +58399,15 @@ window.CARS = [
   "decoded": {
    "year": null,
    "make": "Dodge",
-   "model": "Charger (2011-2014 body)",
+   "model": "Charger",
    "trim": null,
    "body": "Sedan",
-   "engine": null,
+   "engine": "3.6L V6",
    "drive": null,
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2011\u20132014",
+   "year_why": "split crosshair grille, used 2011-2014; 3.6L engine cover"
   },
   "plate": null,
   "colour": "Black",
@@ -58452,7 +58657,7 @@ window.CARS = [
     "why": "front end hit"
    },
    {
-    "part": "Engine",
+    "part": "Engine 3.6L V6",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -58610,13 +58815,15 @@ window.CARS = [
   "decoded": {
    "year": null,
    "make": "Ford",
-   "model": "F-150 FX4 (2009-2014 body)",
+   "model": "F-150 FX4",
    "trim": null,
    "body": "Pickup, SuperCab (rear-hinged rear doors)",
    "engine": null,
-   "drive": null,
+   "drive": "4WD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2009\u20132014",
+   "year_why": "2009-2014 body; 2011 if it is YD-103 (sheet VIN)"
   },
   "plate": null,
   "colour": "Black",
@@ -58887,6 +59094,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Transfer case / rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -60446,15 +60658,15 @@ window.CARS = [
    "jamb_match": "no dash VIN photo"
   },
   "decoded": {
-   "year": null,
+   "year": 2014,
    "make": "Mitsubishi",
-   "model": "Lancer Sportback",
+   "model": "Lancer SportBack",
    "trim": null,
-   "body": "Hatchback",
-   "engine": null,
-   "drive": null,
+   "body": "Hatchback/Liftback/Notchback",
+   "engine": "2.0L (DOHC MIVEC)",
+   "drive": "FWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "decoder:vPIC"
   },
   "plate": null,
   "colour": "Red",
@@ -60715,7 +60927,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 2.0L (DOHC MIVEC)",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -60804,10 +61016,20 @@ window.CARS = [
    "VIN: no dash photo; jamb text too small at 768 px (B3_0138). Read dash VIN; position 9 and others unsure (best candidate JA32X2HU6EU601273)",
    "Right front side not photographed",
    "Plate: none photographed",
-   "Engine bay: confirm whether air box/intake parts were removed (B3_0145)"
+   "Engine bay: confirm whether air box/intake parts were removed (B3_0145)",
+   "Transmission not pinned down: check the shifter (manual/auto) or the gearbox tag (5MT or CVT (Jatco JF011E); VIN does not say which)"
   ],
   "gps": null,
-  "spec": {},
+  "spec": {
+   "engine_code": "4B11",
+   "engine": "2.0L I4 DOHC MIVEC",
+   "transmission": "5-speed manual or CVT",
+   "transmission_code": null,
+   "src": "VIN decode (NHTSA vPIC) + model knowledge",
+   "conf": "low",
+   "drive": "FWD",
+   "note": "5MT or CVT (Jatco JF011E); VIN does not say which"
+  },
   "photos": [
    {
     "file": "B3_0133",
@@ -62758,24 +62980,24 @@ window.CARS = [
    "conf": "medium"
   },
   "vin": {
-   "v": "???BRDKC?C???????",
-   "src": "photo:B3_0204 (dash plate through glass, partial): BRDKC readable, then a char that looks like 8, then C2 (2 doubtful), the rest blurred; first 3 chars hidden by the windshield edge",
-   "conf": "low",
-   "check_digit": "partial",
+   "v": "4S4BRDKC8C2246165",
+   "src": "photo B3_0204 + sheet: read ???BRDKC?C???????; the sheet VIN fits every readable character and passes the check digit",
+   "conf": "high",
+   "check_digit": "pass",
    "candidates": [],
    "jamb_vin": null,
    "jamb_match": "not photographed"
   },
   "decoded": {
-   "year": null,
+   "year": 2012,
    "make": "Subaru",
    "model": "Outback",
-   "trim": null,
-   "body": "Wagon",
-   "engine": null,
-   "drive": null,
-   "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "trim": "Limited +M/R+6CD HK",
+   "body": "Sport Utility Vehicle [SUV]/Multipurpose Vehicle [MPV]",
+   "engine": "3.6L (3.6NA U5)",
+   "drive": "AWD",
+   "transmission": "5-speed Automatic",
+   "src": "decoder:vPIC"
   },
   "plate": "HSY478",
   "colour": "Green",
@@ -63020,12 +63242,12 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 3.6L (3.6NA U5)",
     "status": "Not tested",
     "why": "not run yet"
    },
    {
-    "part": "Transmission",
+    "part": "Transmission 5-speed Automatic",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -63046,6 +63268,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -63107,10 +63334,18 @@ window.CARS = [
   ],
   "ask": [
    "VIN mostly unreadable (B3_0204): read the dash plate or door-jamb sticker in person",
-   "Interior, airbags, engine bay, keys, odometer"
+   "Interior, airbags, engine bay, keys, odometer",
+   "Transmission not pinned down: check the shifter (manual/auto) or the gearbox tag"
   ],
   "gps": null,
-  "spec": {},
+  "spec": {
+   "engine_code": "EZ36D",
+   "engine": "3.6L H6",
+   "transmission": "5-speed automatic",
+   "transmission_code": null,
+   "src": "VIN decode (NHTSA vPIC) + model knowledge",
+   "conf": "high"
+  },
   "photos": [
    {
     "file": "B3_0194",
@@ -74734,10 +74969,10 @@ window.CARS = [
    "conf": "medium"
   },
   "vin": {
-   "v": "1FAFP53U82A21221?",
-   "src": "photo:B3_0496 (dash plate through very dirty windshield; 17th char cut off/unreadable)",
-   "conf": "low",
-   "check_digit": "partial",
+   "v": "1FAFP53U82A212214",
+   "src": "photo B3_0496 + sheet: read 1FAFP53U82A21221?; the sheet VIN fits every readable character and passes the check digit",
+   "conf": "high",
+   "check_digit": "pass",
    "candidates": [
     "1FAFP53U82A212214",
     "1FAFP53U82A21221D",
@@ -74748,15 +74983,15 @@ window.CARS = [
    "jamb_match": "not photographed"
   },
   "decoded": {
-   "year": null,
+   "year": 2002,
    "make": "Ford",
    "model": "Taurus",
-   "trim": null,
-   "body": "Sedan",
-   "engine": null,
-   "drive": null,
+   "trim": "SE",
+   "body": "Sedan/Saloon",
+   "engine": "3.0L V6",
+   "drive": "FWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "decoder:vPIC"
   },
   "plate": null,
   "colour": "Silver",
@@ -75017,7 +75252,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 3.0L V6",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -75104,10 +75339,20 @@ window.CARS = [
   ],
   "ask": [
    "VIN 17th character unreadable (B3_0496): read the dash plate or door sticker; only numeric fit is 1FAFP53U82A212214",
-   "Rear, right side, engine bay and plate not photographed"
+   "Rear, right side, engine bay and plate not photographed",
+   "Transmission not pinned down: check the shifter (manual/auto) or the gearbox tag (AX4S or AX4N: read the case tag)"
   ],
   "gps": null,
-  "spec": {},
+  "spec": {
+   "engine_code": "Vulcan (VIN 8th digit U)",
+   "engine": "3.0L V6 OHV",
+   "transmission": "4-speed automatic",
+   "transmission_code": null,
+   "src": "VIN decode (NHTSA vPIC) + model knowledge",
+   "conf": "medium",
+   "drive": "FWD",
+   "note": "AX4S or AX4N: read the case tag"
+  },
   "photos": [
    {
     "file": "B3_0496",
@@ -78442,9 +78687,11 @@ window.CARS = [
    "trim": null,
    "body": "Pickup, SuperCab (extended cab), short box",
    "engine": null,
-   "drive": null,
+   "drive": "4WD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "seen in photos (no decodable VIN)",
+   "year_est": "2009\u20132014",
+   "year_why": "2009-2014 body"
   },
   "plate": null,
   "colour": "Dark blue",
@@ -78731,6 +78978,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Transfer case / rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -81165,8 +81417,8 @@ window.CARS = [
    "conf": "high"
   },
   "vin": {
-   "v": null,
-   "src": "",
+   "v": "JA32V2FW3EU602942",
+   "src": "from the sheet (plate matches); VIN plate not photographed yet",
    "conf": "",
    "check_digit": "no VIN photo",
    "candidates": [],
@@ -81174,15 +81426,15 @@ window.CARS = [
    "jamb_match": "not photographed"
   },
   "decoded": {
-   "year": null,
+   "year": 2014,
    "make": "Mitsubishi",
    "model": "Lancer",
    "trim": null,
-   "body": "Sedan",
-   "engine": null,
-   "drive": null,
+   "body": "Sedan/Saloon",
+   "engine": "2.4L (DOHC MIVEC)",
+   "drive": "4WD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "decoder:vPIC"
   },
   "plate": "HGJ435",
   "colour": "Dark blue",
@@ -81443,7 +81695,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 2.4L (DOHC MIVEC)",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -81469,6 +81721,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Transfer case / rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -81530,10 +81787,19 @@ window.CARS = [
   ],
   "ask": [
    "No VIN photo: photograph dash plate or door-jamb sticker",
-   "Check why check-engine light is on; interior and engine bay not photographed"
+   "Check why check-engine light is on; interior and engine bay not photographed",
+   "Transmission not pinned down: check the shifter (manual/auto) or the gearbox tag (AWD (AWC) model; CVT is the Jatco JF011E family)"
   ],
   "gps": null,
-  "spec": {},
+  "spec": {
+   "engine_code": "4B12",
+   "engine": "2.4L I4 DOHC MIVEC",
+   "transmission": "CVT",
+   "transmission_code": null,
+   "src": "VIN decode (NHTSA vPIC) + model knowledge",
+   "conf": "medium",
+   "note": "AWD (AWC) model; CVT is the Jatco JF011E family"
+  },
   "photos": [
    {
     "file": "B3_0649",
@@ -83988,8 +84254,8 @@ window.CARS = [
    "conf": "high"
   },
   "vin": {
-   "v": null,
-   "src": "",
+   "v": "3FAHP0HA2CR323942",
+   "src": "from the sheet (plate matches); VIN plate not photographed yet",
    "conf": "",
    "check_digit": "no VIN photo",
    "candidates": [],
@@ -83997,15 +84263,15 @@ window.CARS = [
    "jamb_match": "not photographed"
   },
   "decoded": {
-   "year": null,
+   "year": 2012,
    "make": "Ford",
    "model": "Fusion",
-   "trim": null,
-   "body": "Sedan",
-   "engine": null,
-   "drive": null,
+   "trim": "SE",
+   "body": "Sedan/Saloon",
+   "engine": "2.5L I4",
+   "drive": "FWD",
    "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "src": "decoder:vPIC"
   },
   "plate": "HBC387",
   "colour": "Red",
@@ -84266,7 +84532,7 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 2.5L I4",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -84354,10 +84620,20 @@ window.CARS = [
   "ask": [
    "No VIN photo: shoot dash plate and door jamb",
    "Left front fender not photographed",
-   "Odometer, keys, start test, interior and airbag check"
+   "Odometer, keys, start test, interior and airbag check",
+   "Transmission not pinned down: check the shifter (manual/auto) or the gearbox tag (6F35 automatic on most; some SE cars had a 6-speed manual)"
   ],
   "gps": null,
-  "spec": {},
+  "spec": {
+   "engine_code": "Duratec 25",
+   "engine": "2.5L I4",
+   "transmission": "6-speed automatic",
+   "transmission_code": null,
+   "src": "VIN decode (NHTSA vPIC) + model knowledge",
+   "conf": "low",
+   "drive": "FWD",
+   "note": "6F35 automatic on most; some SE cars had a 6-speed manual"
+  },
   "photos": [
    {
     "file": "B3_0728",
@@ -84440,8 +84716,8 @@ window.CARS = [
    "conf": "high"
   },
   "vin": {
-   "v": null,
-   "src": "",
+   "v": "SALYJ2EX4NA345379",
+   "src": "from the sheet (plate matches); VIN plate not photographed yet",
    "conf": "",
    "check_digit": "no VIN photo",
    "candidates": [],
@@ -84449,15 +84725,15 @@ window.CARS = [
    "jamb_match": "not photographed"
   },
   "decoded": {
-   "year": null,
+   "year": 2022,
    "make": "Land Rover",
    "model": "Range Rover Velar",
-   "trim": null,
-   "body": "SUV",
-   "engine": null,
-   "drive": null,
-   "transmission": null,
-   "src": "seen in photos (no decodable VIN)"
+   "trim": "S",
+   "body": "Sport Utility Vehicle [SUV]/Multipurpose Vehicle [MPV]",
+   "engine": "2.0L I4 (AJ20-P)",
+   "drive": "AWD",
+   "transmission": "8-speed Automatic",
+   "src": "decoder:vPIC"
   },
   "plate": "HPA886",
   "colour": "Grey",
@@ -84718,12 +84994,12 @@ window.CARS = [
     "why": "front end undamaged (not inspected)"
    },
    {
-    "part": "Engine",
+    "part": "Engine 2.0L I4 (AJ20-P)",
     "status": "Not tested",
     "why": "not run yet"
    },
    {
-    "part": "Transmission",
+    "part": "Transmission 8-speed Automatic",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -84744,6 +85020,11 @@ window.CARS = [
    },
    {
     "part": "Engine computer (ECM)",
+    "status": "Not tested",
+    "why": "not run yet"
+   },
+   {
+    "part": "Transfer case / rear differential",
     "status": "Not tested",
     "why": "not run yet"
    },
@@ -84806,10 +85087,18 @@ window.CARS = [
   "ask": [
    "No VIN photo: shoot dash plate and door jamb (trim/engine unknown)",
    "Interior, side/curtain airbags, odometer, keys, start test",
-   "Right front suspension after the corner hit"
+   "Right front suspension after the corner hit",
+   "Transmission not pinned down: check the shifter (manual/auto) or the gearbox tag"
   ],
   "gps": null,
-  "spec": {},
+  "spec": {
+   "engine_code": "AJ20-P (PT204)",
+   "engine": "2.0L I4 turbo",
+   "transmission": "8-speed automatic (ZF)",
+   "transmission_code": null,
+   "src": "VIN decode (NHTSA vPIC) + model knowledge",
+   "conf": "medium"
+  },
   "photos": [
    {
     "file": "B3_0739",
