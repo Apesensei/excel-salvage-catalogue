@@ -186,7 +186,7 @@ const goodN = c => c.parts.filter(p => p.status === "Likely good").length;
 const sheetBasis = b => (b || "").replace(/run-1 list|run-1 car|run 1/gi, "earlier list");
 
 function diagram(p, w) {
-  const z = (k, x, y, wd, h, r = 3) => `<rect x="${x}" y="${y}" width="${wd}" height="${h}" rx="${r}" fill="${FILL[(p[k]||{}).grade] || "#e2e1dc"}" stroke="#fff" stroke-width="1.5"><title>${esc(k)}: ${esc((p[k]||{}).grade || "Not seen")}</title></rect>`;
+  const z = (k, x, y, wd, h, r = 3) => `<rect data-panel="${esc(k)}" x="${x}" y="${y}" width="${wd}" height="${h}" rx="${r}" fill="${FILL[(p[k]||{}).grade] || "#e2e1dc"}" stroke="#fff" stroke-width="1.5"><title>${esc(k)}: ${esc((p[k]||{}).grade || "Not seen")}</title></rect>`;
   return `<svg viewBox="0 0 100 200" width="${w}" role="img" aria-label="Damage by panel">
     ${z("Front bumper",18,2,64,12,6)}${z("Left headlight",10,6,14,10)}${z("Right headlight",76,6,14,10)}
     ${z("Hood",22,16,56,36)}${z("Left fender",6,18,15,36)}${z("Right fender",79,18,15,36)}
@@ -198,7 +198,7 @@ function diagram(p, w) {
   </svg>`;
 }
 const partBar = c => { const n = c.parts.length || 1; return STATUS.map(([s, cls]) => { const k = c.parts.filter(p => p.status === s).length; return k ? `<i class="${cls}" style="width:${k / n * 100}%" title="${s}: ${k}"></i>` : ""; }).join(""); };
-const hero = c => (c.photos.find(p => p.type === "front") || c.photos.find(p => !["vin","jamb"].includes(p.type)) || c.photos[0] || {}).file;
+const hero = c => c.cover || (c.photos.find(p => p.type === "front") || c.photos.find(p => !["vin","jamb"].includes(p.type)) || c.photos[0] || {}).file;
 
 // What still has to be shot, from the photo types we hold and the panels nobody could see.
 function need(c) {
@@ -277,8 +277,7 @@ function detail(c) {
       ${ph.length ? `<div class="viewer"><img class="big" id="big" alt=""><button class="nav prev" id="pPh" aria-label="Previous photo">&lsaquo;</button><button class="nav next" id="nPh" aria-label="Next photo">&rsaquo;</button><span class="cap" id="cap"></span><a class="open" id="openFull" target="_blank" rel="noopener">Full size</a></div>
       <div class="thumbs" id="thumbs">${ph.map((p, k) => `<button data-k="${k}" aria-label="${esc(TYPE[p.type] || p.type)}"><img loading="lazy" src="${img(p.file, "thumb")}" alt=""></button>`).join("")}</div>` : ""}
       <div class="summary">${chips(c)}</div>
-      ${window.LIVE ? LIVE.panel(c) : ""}
-      ${c.need.all.length && !window.LIVE?.editor ? `<div class="box"><h3>Photos still to take</h3><div class="summary">${shots(c)}</div></div>` : ""}
+      ${c.need.all.length ? `<div class="box"><h3>Photos still to take</h3><div class="summary">${shots(c)}</div></div>` : ""}
       ${c.damage.note ? `<div class="box"><h3>Condition</h3><p class="note">${esc(c.damage.note)}</p></div>` : ""}
       <div class="box"><h3>Vehicle</h3><div class="kv">${kv}</div></div>
       <div class="cols">
@@ -303,7 +302,7 @@ function showPhoto(k) {
 
 function open(c, push = true, k = 0) {
   cur = c; const dlg = $("dlg");
-  dlg.innerHTML = detail(c);
+  dlg.innerHTML = window.LIVE ? LIVE.detail(c) : detail(c);
   if (!dlg.open) dlg.showModal();
   dlg.querySelector(".db").scrollTop = 0;
   showPhoto(k);
@@ -326,12 +325,13 @@ function render() {
     && (!d || (d === "none" && !damaged(c)) || (d === "dmg" && c.damage.primary && damaged(c)) || (d === "bags" && c.airbags.v === "Deployed") || (d === "whole" && whole(c)))
     && (!s || (s === "in") === !!c.sheet_match.yard_id) && (!vf || (vf === "ok") === (c.vin.check_digit === "pass"))
     && (!ph || (ph === "any" ? c.need.all.length : ph === "around" ? c.need.around.length : c.need.all.some(x => x.startsWith(ph) || (ph === "Interior" && x.startsWith("Dash")))))
-    && (!q || [c.id, c.vin.v, ymm(c), c.decoded.model, c.decoded.trim, c.plate, c.colour, c.spec.engine_code, c.spec.transmission_code, c.sheet_match.yard_id].join(" ").toLowerCase().includes(q)));
+    && (!q || [c.id, c.vin.v, ymm(c), c.decoded.model, c.decoded.trim, c.plate, c.colour, c.spec.engine_code, c.spec.transmission_code, c.sheet_match.yard_id, c.yard_spot].join(" ").toLowerCase().includes(q)));
   const so = fSort.value, key = c => c.id.replace(/\d+/, n => n.padStart(4, "0"));
   list.sort(so === "make" ? (a, b) => ymm(a).replace(/^\d{4}(–\d{4}| or newer)? /, "").localeCompare(ymm(b).replace(/^\d{4}(–\d{4}| or newer)? /, ""))
     : so === "new" ? (a, b) => yr(b) - yr(a) : so === "old" ? (a, b) => (yr(a) || 9999) - (yr(b) || 9999)
     : so === "good" ? (a, b) => goodN(b) - goodN(a) : (a, b) => (ph ? !!b.need.around.length - !!a.need.around.length : 0) || key(a).localeCompare(key(b))); // photo lists: missing sides first
-  grid.innerHTML = list.length ? list.map(card).join("") + `<div class="foot">Unit numbers starting YD- are from the inventory sheet; NS- numbers are cars the photos found that the sheet doesn't list.</div>` : `<div class="empty">No cars match these filters.</div>`;
+  grid.innerHTML = list.length && window.LIVE?.table() || (list.length ? list.map(card).join("") + `<div class="foot">Unit numbers starting YD- are from the inventory sheet; NS- numbers are cars the photos found that the sheet doesn't list.</div>` : `<div class="empty">No cars match these filters.</div>`);
+  window.LIVE && LIVE.after();
   $("count").textContent = `${list.length} of ${CARS.length} cars`;
   const any = F.some(id => $(id).value);
   $("reset").classList.toggle("show", any);
@@ -345,12 +345,12 @@ function load(cars) {
   const makes = [...new Set(CARS.map(c => c.decoded.make).filter(Boolean))].sort();
   fMake.innerHTML = `<option value="">All makes</option>` + makes.map(m => `<option>${esc(m)} (${CARS.filter(c => c.decoded.make === m).length})</option>`).join("");
   [...fMake.options].forEach((o, i) => i && (o.value = makes[i - 1]));
-  $("stats").innerHTML = [
+  $("stats").innerHTML = (window.LIVE ? LIVE.stats() : [
     [CARS.length, "cars catalogued", ""], [CARS.filter(c => c.sheet_match.yard_id).length, "in the sheet", "fSheet=in"],
     [CARS.filter(c => !c.sheet_match.yard_id).length, "not in the sheet", "fSheet=out"], [CARS.filter(c => !damaged(c)).length, "no visible damage", "fDmg=none"],
     [CARS.filter(whole).length, "sell-whole candidates", "fDmg=whole"], [CARS.filter(c => c.airbags.v === "Deployed").length, "airbags deployed", "fDmg=bags"],
     [CARS.filter(c => c.vin.check_digit !== "pass").length, "VINs still to read", "fVin=bad"],
-    [CARS.filter(c => c.sheet_match.yard_id && c.need.all.length).length, "sheet cars needing photos", "fSheet=in&fPhoto=any"], [CARS.filter(c => c.need.around.length).length, "not shot all around", "fPhoto=around"]]
+    [CARS.filter(c => c.sheet_match.yard_id && c.need.all.length).length, "sheet cars needing photos", "fSheet=in&fPhoto=any"], [CARS.filter(c => c.need.around.length).length, "not shot all around", "fPhoto=around"]])
     .map(([n, l, f]) => `<button class="stat" data-f="${f}"><b>${n}</b><span>${l}</span></button>`).join("");
   fMake.value = keep;
   render();

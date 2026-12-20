@@ -38,37 +38,48 @@ function vinCheck(v) { // "pass", "fail" (17 characters, wrong check digit) or "
 
 const blankCar = id => ({batch: "live", sheet_match: {yard_id: /^YD-/.test(id) ? id : null, basis: "added in the app"}, vin: {v: null, check_digit: "no VIN photo"}, decoded: {}, spec: {},
   plate: null, colour: null, paint_code: null, run_status: "Not tested", keys: "Not checked", odometer_km: null, airbags: {v: "Not seen"}, interior: {v: "Not photographed"}, engine_bay: {v: "Not photographed"},
-  panels: Object.fromEntries(PANELS.map(k => [k, {grade: "Not seen"}])), damage: {primary: null, secondary: null, note: ""}, ask: [], extra_damage: [], gps: null});
+  panels: Object.fromEntries(PANELS.map(k => [k, {grade: "Not seen"}])), damage: {primary: null, secondary: null, note: ""}, ask: [], ask_done: [], extra_damage: [], gps: null});
 
-// Edit form fields: [label, read, write, choices or input type]. Only fields that were changed are written.
+// Fields: [label, read, write, choices or input type]. A change writes only its own field.
 const at = (path, kind) => { const ks = path.split("."), last = ks.pop(), o = d => ks.reduce((x, k) => x[k] ??= {}, d); return [d => o(d)[last], (d, v) => o(d)[last] = v || null, kind]; };
 const FIELDS = [
   ["Year", d => d.decoded.year || d.decoded.year_est, (d, v) => { const y = /^\d{4}$/.test(v); d.decoded.year = y ? +v : null; d.decoded.year_est = y ? null : v || null; d.decoded.year_why = null; }],
-  ["Make", ...at("decoded.make")], ["Model", ...at("decoded.model")], ["Trim", ...at("decoded.trim")], ["Colour", ...at("colour")], ["Plate", ...at("plate")],
-  ["VIN", d => d.vin.v, (d, v) => { v = v.toUpperCase().replace(/[\s-]/g, ""); d.vin = {v: v || null, src: "typed in the app", check_digit: v ? vinCheck(v) : "no VIN photo"}; }],
-  ["Odometer (km)", d => d.odometer_km, (d, v) => { d.odometer_km = +v.replace(/\D/g, "") || null; d.odometer_note = null; }, "numeric"],
-  ["Runs?", ...at("run_status")], ["Keys", ...at("keys")],
+  ["Make", ...at("decoded.make")], ["Model", ...at("decoded.model")], ["Trim", ...at("decoded.trim")], ["Body", ...at("decoded.body")], ["Colour", ...at("colour")], ["Plate", ...at("plate")],
+  ["VIN", d => d.vin.v, (d, v) => { v = cleanVin(v); d.vin = {v: v || null, src: "typed in the app", check_digit: v ? vinCheck(v) : "no VIN photo"}; }],
+  ["Paint code", ...at("paint_code")],
   ["Engine", ...at("decoded.engine")], ["Engine code", ...at("spec.engine_code")], ["Transmission", d => d.spec.transmission || d.decoded.transmission, (d, v) => { d.spec.transmission = v || null; d.decoded.transmission = v || null; }], ["Transmission code", ...at("spec.transmission_code")],
-  ["Drive", ...at("decoded.drive", ["", "FWD", "RWD", "AWD", "4WD"])], ["Paint code", ...at("paint_code")],
+  ["Drive", ...at("decoded.drive", ["", "FWD", "RWD", "AWD", "4WD"])],
+  ["Odometer (km)", d => d.odometer_km, (d, v) => { d.odometer_km = +String(v).replace(/\D/g, "") || null; d.odometer_note = null; }, "numeric"],
+  ["Runs?", ...at("run_status")], ["Keys", ...at("keys")],
+  ["Yard spot", ...at("yard_spot")], ["Arrived on", ...at("arrived", "date")],
   ["Airbags", d => d.airbags.v, (d, v) => d.airbags = {v, note: ""}, ["Not seen", "Not deployed", "Deployed"]],
   ["Main damage", ...at("damage.primary", ["", ...ZONES])], ["Other damage", ...at("damage.secondary", ["", ...ZONES])],
   ["What's wrong with it", d => d.damage.note, (d, v) => d.damage.note = v, "area"],
 ];
-const PANEL_FIELDS = PANELS.map(k => [k, d => d.panels[k]?.grade || "Not seen", (d, v) => d.panels[k] = {grade: v, conf: "high", photo: "edited in the app"}, GRADES]);
+const cleanVin = v => v.toUpperCase().replace(/[\s-]/g, "");
+const F_AT = Object.fromEntries(FIELDS.map((f, i) => [f[0], "f" + i]));
+const GROUPS = {"Vehicle": ["Year", "Make", "Model", "Trim", "Body", "Colour", "Plate", "VIN", "Paint code"], "Engine and running gear": ["Engine", "Engine code", "Transmission", "Transmission code", "Drive", "Odometer (km)", "Runs?", "Keys"], "In the yard": ["Yard spot", "Arrived on"]};
+const MONEY = [["Paid for it", "paid"], ["Asking price", "asking"], ["Sold for", "sold_for"], ["Sold on", "sold_on", "date"], ["Private notes", "private_notes", "area"]];
+const dollars = n => "$" + Number(n).toLocaleString("en-CA", {minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2});
 
 window.LIVE = (() => {
   if (typeof supabase === "undefined" || !window.SB) return {partsFor, vinCheck}; // test_live.mjs loads only the rules
   const sb = supabase.createClient(SB.url, SB.key), store = p => `${SB.url}/storage/v1/object/public/photos/${p.split("/").map(encodeURIComponent).join("/")}`;
   const file = new Map(), queue = [];
-  let busy = 0, done = 0, odd = [], editing = false, dirty = false, loadedAt = 0, shootType = "front";
+  let busy = 0, done = 0, odd = [], saving = 0, dirty = false, loadedAt = 0, shootType = "front", tab = "Overview";
+  let money = null; // Map of car id -> prices; null for visitors, or until setup2.sql has been run
+  let picked = null, view = localStorage.view === "table" ? "table" : "cards", sortBy = null;
   const L = {partsFor, vinCheck, editor: false};
   const must = ({data, error}) => { if (error) throw error; return data; };
   const opts = (list, v, any) => (v && !list.includes(v) ? [v, ...list] : list).map(o => `<option value="${esc(o)}"${o === (v ?? "") ? " selected" : ""}>${esc(o || any || "Not set")}</option>`).join("");
 
   // ---- data
   function toCar(row) {
-    const photos = row.photos.filter(p => !p.removed_at).sort((a, b) => a.seq - b.seq).map(p => { file.set(p.name, p); return {file: p.name, type: p.type, added: p.added}; });
-    const c = {...structuredClone(row.data), id: row.id, row, photos}, has = t => photos.some(p => p.added && p.type === t);
+    const order = new Map((row.data.order || []).map((n, i) => [n, i])), rank = p => order.get(p.name) ?? 1e6;
+    const photos = row.photos.filter(p => !p.removed_at).sort((a, b) => rank(a) - rank(b) || a.seq - b.seq).map(p => { file.set(p.name, p); return {file: p.name, type: p.type, added: p.added}; });
+    const c = {...structuredClone(row.data), id: row.id, row, photos, gone: row.photos.filter(p => p.removed_at)}, has = t => photos.some(p => p.added && p.type === t);
+    c.gone.forEach(p => file.set(p.name, p));
+    if (order.size && photos[0]) c.cover = photos[0].file; // once the photos have been put in order, the first one is the cover
     if (has("interior") && c.interior.v === "Not photographed") c.interior = {v: "Photographed"};
     if (has("engine") && c.engine_bay.v === "Not photographed") c.engine_bay = {v: "Photographed"};
     c.parts = partsFor(c);
@@ -76,36 +87,52 @@ window.LIVE = (() => {
   }
   async function refresh() {
     const rows = must(await sb.from("cars").select("*,photos(*)").order("id").limit(1000)); // shortcut: 1,000 cars is Supabase's per-request cap, page the query before then
+    if (L.editor) { const m = await sb.from("car_money").select("*").limit(1000); money = m.error ? null : new Map(m.data.map(r => [r.car_id, r])); }
     loadedAt = Date.now();
     load(rows.filter(r => !r.removed_at).map(toCar));
     const moved = rows.filter(r => r.data.moved != null); // the old catalogue had 189 cars; data.moved = how many photos each had
     $("lMove").hidden = !L.editor || moved.length >= 189 && moved.every(r => r.photos.filter(p => !p.added).length >= r.data.moved);
   }
-  function put(c) { // one car changed: swap it in and keep the open card where it was
+  const typing = () => $("dlg").querySelector(".fv.on, #lTask:focus");
+  function put(c) { // one car changed: swap it in. The open car is redrawn in place, unless someone is typing in it.
     const i = CARS.findIndex(x => x.id === c.id), next = [...CARS]; i < 0 ? next.push(c) : next[i] = c;
     load(next);
-    if ($("dlg").open && cur?.id === c.id && !editing) { const top = $("dlg").querySelector(".db").scrollTop, k = Math.min(pi, Math.max(0, c.photos.length - 1)); open(c, true, k); $("dlg").querySelector(".db").scrollTop = top; }
+    if ($("dlg").open && cur?.id === c.id && !$("lForm")) typing() ? cur = c : redraw(c);
+  }
+  function redraw(c) {
+    const b = $("dlg").querySelector(".db"), top = b.scrollTop, strip = $("thumbs")?.scrollLeft, shown = $("big")?.dataset.f, focus = document.activeElement?.dataset?.k;
+    open(c, true, Math.max(0, c.photos.findIndex(p => p.file === shown)));
+    $("dlg").querySelector(".db").scrollTop = top; if ($("thumbs")) $("thumbs").scrollLeft = strip;
+    if (focus) $("dlg").querySelector(`[data-k="${focus}"]`)?.focus({preventScroll: true});
   }
   const getRow = async id => must(await sb.from("cars").select("*,photos(*)").eq("id", id).single());
   // Changes go onto the newest copy of the car, so two people editing different things don't wipe each other out.
-  async function save(id, change) {
-    for (let n = 0; n < 3; n++) {
-      const row = await getRow(id), patch = change(row);
-      if (must(await sb.from("cars").update(patch).eq("id", id).eq("updated_at", row.updated_at).select("id")).length) { const c = toCar(await getRow(id)); put(c); return c; }
-    }
-    throw new Error("This car is being changed by someone else right now. Try again.");
+  async function save(id, change, quiet) {
+    saving++;
+    try {
+      for (let n = 0; n < 3; n++) {
+        const row = await getRow(id), patch = change(row);
+        if (must(await sb.from("cars").update(patch).eq("id", id).eq("updated_at", row.updated_at).select("id")).length) { const c = toCar(await getRow(id)); if (!quiet) put(c); return c; }
+      }
+      throw new Error("This car is being changed by someone else right now. Try again.");
+    } finally { saving--; }
   }
-  const why = e => /fetch|network|load failed/i.test(e.message) ? "No connection, so nothing was saved. Try again when you have signal." : /JWT|permission|security/i.test(e.message) ? "You're signed out, or this login can't edit. Sign in again." : e.message;
-  const quick = (id, patch, msg) => save(id, () => patch).then(() => toast(msg || "Saved"), e => { toast(why(e)); cur && !editing && open(cur, true, pi); });
+  const saveData = (id, f, quiet) => save(id, row => { const data = structuredClone(row.data); f(data); return {data}; }, quiet);
+  async function saveMoney(id, col, v) {
+    saving++;
+    try { money.set(id, must(await sb.from("car_money").upsert({car_id: id, [col]: v}, {onConflict: "car_id"}).select("*").single())); put(CARS.find(c => c.id === id)); } finally { saving--; }
+  }
+  const why = e => /fetch|network|load failed/i.test(e.message) ? "No connection, so that wasn't saved. Try again when you have signal." : /JWT|permission|security/i.test(e.message) ? "You're signed out, or this login can't edit. Sign in again." : e.message;
+  const quick = (id, patch, msg) => save(id, () => patch).then(() => toast(msg || "Saved"), e => { toast(why(e)); cur && $("dlg").open && !$("lForm") && redraw(cur); });
 
   // ---- messages. A popover, so it also shows above the open car.
   let timer;
-  function toast(html, btn, act, stay) {
+  function toast(text, btn, act, stay) {
     const t = $("toast"); clearTimeout(timer);
-    t.innerHTML = `<span role="status">${esc(html)}</span>` + (btn ? `<button>${esc(btn)}</button>` : "");
+    t.innerHTML = `<span role="status">${esc(text)}</span>` + (btn ? `<button>${esc(btn)}</button>` : "");
     if (btn) t.querySelector("button").onclick = () => { t.hidePopover(); act(); };
     t.matches(":popover-open") && t.hidePopover(); t.showPopover();
-    if (!stay) timer = setTimeout(() => { t.matches(":popover-open") && t.hidePopover(); queue.length && say(); }, btn ? 9000 : 3500); // photos still waiting: say so again
+    if (!stay) timer = setTimeout(() => { t.matches(":popover-open") && t.hidePopover(); queue.length && say(); }, btn ? 9000 : 2600); // photos still waiting: say so again
   }
 
   // ---- photos
@@ -118,8 +145,9 @@ window.LIVE = (() => {
     const {error} = await sb.storage.from("photos").upload(path, blob, {contentType: "image/jpeg", cacheControl: "31536000"});
     if (error && !(error.statusCode == 409 || /already exists/i.test(error.message))) throw error; // already there = an earlier try got this far
   }
+  let seq = 0;
   function add(car_id, type, files) {
-    for (const f of files) queue.push({car_id, type, f, name: `${car_id}-${crypto.randomUUID().slice(0, 12)}`, seq: Date.now() * 10 + queue.length % 10});
+    for (const f of files) queue.push({car_id, type, f, name: `${car_id}-${crypto.randomUUID().slice(0, 12)}`, seq: seq = Math.max(seq + 1, Date.now())});
     pump();
   }
   async function pump() {
@@ -147,103 +175,313 @@ window.LIVE = (() => {
     done = 0; odd = [];
   }
   async function setPhoto(name, patch, msg, undo) {
+    saving++;
     try {
       const p = must(await sb.from("photos").update(patch).eq("name", name).select("car_id").single());
       put(toCar(await getRow(p.car_id))); undo ? toast(msg, "Undo", () => setPhoto(name, undo, "Photo is back")) : toast(msg);
-    } catch (e) { toast(why(e)); }
+    } catch (e) { toast(why(e)); } finally { saving--; }
   }
-  addEventListener("beforeunload", e => { if (queue.length || dirty) e.preventDefault(); });
+  const dropPhoto = name => setPhoto(name, {removed_at: new Date().toISOString()}, "Photo removed", {removed_at: null});
+  const setOrder = (id, names, msg) => saveData(id, d => d.order = names).then(() => toast(msg), e => { toast(why(e)); cur && redraw(cur); });
+  addEventListener("beforeunload", e => { if (queue.length || saving || dirty || typing()) e.preventDefault(); });
+
+  // ---- one editable box per detail. K says how each one is read and saved.
+  const K = {};
+  FIELDS.forEach(([label, get, set, kind], i) => K["f" + i] = {label, get, kind, save: (id, v) => saveData(id, d => set(d, v))});
+  PANELS.forEach((k, i) => {
+    K["g" + i] = {label: k, get: c => c.panels[k]?.grade || "Not seen", kind: GRADES, save: (id, v) => saveData(id, d => d.panels[k] = {...d.panels[k], grade: v, conf: "high", photo: "edited in the app"})};
+    K["t" + i] = {label: "Note", get: c => c.panels[k]?.note, save: (id, v) => saveData(id, d => d.panels[k] = {grade: "Not seen", ...d.panels[k], note: v || null})};
+  });
+  K.n = {label: "Notes (anyone with the link can read these)", get: c => c.row.notes, kind: "area", save: (id, v) => save(id, () => ({notes: v || null}))};
+  MONEY.forEach(([label, col, kind = "money"], i) => K["m" + i] = {label, kind, get: c => money?.get(c.id)?.[col], save: (id, v) => {
+    if (kind === "money" && v && !(v = v.replace(/[$,\s]/g, ""), v >= 0)) throw new Error(`${label} needs to be a number`);
+    return saveMoney(id, col, v || null);
+  }});
+  const show = (d, v) => v == null || v === "" ? "" : d.kind === "money" ? dollars(v) : d.kind === "numeric" ? Number(v).toLocaleString("en-CA") : v;
+  function box(c, k, cls = "") {
+    const d = K[k], v = d.get(c), text = show(d, v);
+    if (!L.editor) return text === "" ? "" : `<div class="fv ${cls}"><span>${esc(d.label)}</span><b>${esc(text)}</b></div>`;
+    if (Array.isArray(d.kind)) return `<label class="fv sel ${cls}"><span>${esc(d.label)}</span><select data-k="${k}">${opts(d.kind, v)}</select></label>`;
+    return `<button type="button" class="fv ${cls}" data-k="${k}"><span>${esc(d.label)}</span><b>${text === "" ? "<i>Add</i>" : esc(text)}</b></button>`;
+  }
+  const other = (v, id) => CARS.find(x => x.id !== id && x.vin.v === v);
+  function vinOk(v, id) { // asks before saving a VIN that looks wrong or is already on another car
+    if (!v) return true;
+    if (other(v, id)) return confirm(`${other(v, id).id} (${ymm(other(v, id))}) already has this VIN. Use it here too?`);
+    return vinCheck(v) === "pass" || confirm(`${v} doesn't pass the VIN check, so a character is probably misread or missing. Save it anyway?`);
+  }
+  function editBox(btn, c) {
+    const k = btn.dataset.k, d = K[k], id = c.id, was = String(d.get(c) ?? ""), el = document.createElement("label");
+    el.className = btn.className + " on";
+    el.innerHTML = `<span>${esc(d.label)}</span>` + (d.kind === "area" ? `<textarea rows="3"></textarea>` : `<input autocomplete="off"${d.kind === "date" ? ' type="date"' : /money|numeric/.test(d.kind) ? ' inputmode="decimal"' : d.label === "VIN" ? ' autocapitalize="characters" spellcheck="false"' : ""}>`);
+    $("dlg").querySelectorAll(".fv.on").forEach(x => x.commit()); // a box left open is saved, never dropped
+    if (!btn.isConnected) btn = $("dlg").querySelector(`button.fv[data-k="${k}"]`);
+    btn.replaceWith(el);
+    const input = el.lastElementChild; input.value = was; input.focus(); d.kind !== "date" && input.select();
+    let over = false;
+    const finish = () => { over = true; const now = CARS.find(x => x.id === id) || c; if (el.isConnected && cur?.id === id) { el.outerHTML = box(now, k, btn.className.replace(/\bfv\b/, "").trim()); typing() || redraw(now); } };
+    const commit = async () => {
+      if (over) return; over = true;
+      const v = input.value.trim(); if (v === was) return finish();
+      if (d.label === "VIN" && !vinOk(cleanVin(v), id)) { over = false; return setTimeout(() => input.focus()); }
+      el.classList.add("busy");
+      try { await d.save(id, v); finish(); toast("Saved"); } catch (e) { over = false; el.classList.remove("busy"); toast(why(e)); } // what was typed stays in the box
+    };
+    input.onblur = el.commit = commit;
+    input.onkeydown = e => { e.stopPropagation(); if (e.key === "Escape") { e.preventDefault(); finish(); } else if (e.key === "Enter" && d.kind !== "area") { e.preventDefault(); commit(); } };
+  }
+
+  // Free US government VIN lookup (vPIC). Only the VIN is sent.
+  async function lookup(vin) {
+    const r = (await (await fetch(`https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/${vin}?format=json`)).json()).Results[0], t = r.DriveType || "";
+    const make = /^(BMW|GMC|MINI|RAM)$/.test(r.Make) ? r.Make : r.Make.toLowerCase().replace(/(^|[\s-])\w/g, x => x.toUpperCase());
+    return {"Year": r.ModelYear, "Make": make, "Model": r.Model, "Trim": r.Trim, "Body": r.BodyClass, "Drive": /AWD|All/i.test(t) ? "AWD" : /4WD|4x4|4-Wheel/i.test(t) ? "4WD" : /FWD|Front/i.test(t) ? "FWD" : /RWD|Rear/i.test(t) ? "RWD" : "",
+      "Engine": [r.DisplacementL && (+r.DisplacementL).toFixed(1) + "L", r.EngineCylinders && (/^V/i.test(r.EngineConfiguration) ? "V" : "I") + r.EngineCylinders, r.Turbo === "Yes" && "turbo", r.EngineModel && `(${r.EngineModel})`].filter(Boolean).join(" "),
+      "Transmission": [r.TransmissionSpeeds && r.TransmissionSpeeds + "-speed", r.TransmissionStyle].filter(Boolean).join(" ")};
+  }
 
   // ---- hooks used by the page
   L.img = (f, size) => file.has(f) ? store(file.get(f)[size + "_path"]) : "";
-  L.chips = c => (c.row.path ? `<span class="chip path">${esc(c.row.path)}</span>` : "") + (c.row.stage !== "In yard" ? `<span class="chip info">${esc(c.row.stage)}</span>` : "") + (c.row.cleared ? `<span class="chip good">Cleared to sell</span>` : "");
-  L.match = c => (!$("fPath").value || ($("fPath").value === "none" ? !c.row.path : c.row.path === $("fPath").value)) && (!$("fStage").value || c.row.stage === $("fStage").value);
+  const asking = c => money?.get(c.id)?.asking;
+  L.chips = c => (c.row.path ? `<span class="chip path">${esc(c.row.path)}</span>` : "") + (c.row.stage !== "In yard" ? `<span class="chip info">${esc(c.row.stage)}</span>` : "") + (c.row.cleared ? `<span class="chip good">Cleared to sell</span>` : "") + (asking(c) != null ? `<span class="chip info">Asking ${dollars(asking(c))}</span>` : "") + (c.yard_spot ? `<span class="chip">Spot ${esc(c.yard_spot)}</span>` : "");
+  L.match = c => (!$("fPath").value || ($("fPath").value === "none" ? !c.row.path : c.row.path === $("fPath").value)) && (!$("fStage").value || ($("fStage").value === "cleared" ? c.row.cleared : c.row.stage === $("fStage").value));
+  L.stats = () => { const n = f => CARS.filter(f).length; return [
+    [CARS.length, "all cars", ""], [n(c => !c.row.path), "to decide", "fPath=none"], ...PATHS.map(p => [n(c => c.row.path === p), p.toLowerCase(), "fPath=" + encodeURIComponent(p)]),
+    [n(c => c.row.cleared), "cleared to sell", "fStage=cleared"], [n(c => c.need.around.length), "missing a side", "fPhoto=around"], [n(c => c.vin.check_digit !== "pass"), "VINs to read", "fVin=bad"]]; };
   const SHOT = [["Front", "front"], ["Back", "rear"], ["Left", "left"], ["Right", "right"], ["VIN", "vin"], ["Interior", "interior"], ["Dash", "airbag"], ["Engine", "engine"], ["Odo", "odometer"]];
   const types = v => Object.entries(TYPE).map(([k, t]) => `<option value="${k}"${k === v ? " selected" : ""}>${t}</option>`).join("");
-  L.panel = c => {
-    const r = c.row, notes = r.notes ? `<div class="box"><h3>Notes</h3><p class="note" style="white-space:pre-wrap">${esc(r.notes)}</p></div>` : "";
-    if (!L.editor) return notes;
-    return `<div class="box live"><h3>What happens to this car</h3>
-      <div class="seg" id="lPath" role="group" aria-label="Path">${PATHS.map(p => `<button type="button" aria-pressed="${p === r.path}">${p}</button>`).join("")}</div>
-      <div class="row"><label>Stage <select id="lStage">${opts(STAGES, r.stage)}</select></label><label class="ck"><input type="checkbox" id="lClear"${r.cleared ? " checked" : ""}> Cleared to sell (paperwork done)</label></div>
-      <div class="row"><button type="button" class="ib pri" id="lEdit">Edit details</button><button type="button" class="ib del" id="lDrop">Remove car</button></div></div>
-    <div class="box live"><h3>Photos</h3>
-      ${c.need.all.length ? `<p class="hint" style="margin:0 0 8px">Still to take. Tap one to open the camera:</p><div class="summary" id="lNeed">${c.need.all.map(x => `<button type="button" class="chip${c.need.around.includes(x) ? " bad" : ""}" data-t="${SHOT.find(([s]) => x.startsWith(s))[1]}">${esc(x)}</button>`).join("")}</div>` : ""}
-      <div class="row"><label>New photos are of the <select id="lType">${types(shootType)}</select></label><button type="button" class="ib pri" id="lCam">Take photo</button><button type="button" class="ib" id="lPick">Choose photos</button></div>
-      ${c.photos.length ? `<div class="row"><label>The photo showing above is <select id="lThis"></select></label><button type="button" class="ib del" id="lGone">Remove this photo</button></div>` : ""}
-      <p class="hint">Weak signal? Shoot with the normal Camera app, then use Choose photos later.</p></div>${notes}`;
+  const TABS = ["Overview", "Photos", "Damage", "Parts", "To do", "History"];
+
+  L.detail = c => {
+    const ed = L.editor, r = c.row, ph = c.photos, i = list.indexOf(c), tabs = TABS.filter(t => ed || t !== "History"), todo = c.need.all.length + c.ask.length;
+    if (!tabs.includes(tab)) tab = "Overview";
+    const n = {"Photos": ph.length, "To do": todo || ""}, sec = (t, html) => `<section role="tabpanel" aria-label="${t}" data-tab="${t}"${t === tab ? "" : " hidden"}>${html}</section>`;
+    const boxes = (names, cls) => names.map(x => box(c, F_AT[x], x === "VIN" ? "mono two" : cls)).join("");
+    const decide = ed ? `<div class="box"><h3>What happens to this car</h3>
+        <div class="seg" id="lPath" role="group" aria-label="Path">${PATHS.map(p => `<button type="button" aria-pressed="${p === r.path}">${p}</button>`).join("")}</div>
+        <div class="fgrid" style="margin-top:12px"><label class="fv sel"><span>Stage</span><select id="lStage">${opts(STAGES, r.stage)}</select></label>${boxes(GROUPS["In the yard"])}</div>
+        <label class="ck"><input type="checkbox" id="lClear"${r.cleared ? " checked" : ""}> Cleared to sell (paperwork done)</label></div>
+      <div class="box"><h3>Money <small>only editors see this</small></h3>${money ? `<div class="fgrid">${MONEY.map((_, k) => box(c, "m" + k, k === 4 ? "wide" : "")).join("")}</div>${profit(c)}` : `<p class="hint" style="margin:0">Run setup2.sql in Supabase to switch on prices.</p>`}</div>` : "";
+    const vinFix = ed && c.vin.check_digit === "pass" ? `<button type="button" class="ib" id="lFill">Fill blanks from VIN</button>` : "";
+    const overview = `<div class="split"><div>
+        ${ph.length ? `<div class="viewer"><img class="big" id="big" alt=""><button class="nav prev" id="pPh" aria-label="Previous photo">&lsaquo;</button><button class="nav next" id="nPh" aria-label="Next photo">&rsaquo;</button><span class="cap" id="cap"></span><a class="open" id="openFull" target="_blank" rel="noopener">Full size</a></div>
+        <div class="thumbs" id="thumbs">${ph.map((p, k) => `<button data-k="${k}" aria-label="${esc(TYPE[p.type] || p.type)}"><img loading="lazy" src="${img(p.file, "thumb")}" alt=""></button>`).join("")}</div>` : `<div class="nophoto">No photos yet${ed ? `<button type="button" class="ib pri" data-go="Photos">Add photos</button>` : ""}</div>`}
+        <div class="summary">${chips(c)}</div>${box(c, "n", "wide note1")}</div>
+      <div>${decide}${Object.entries(GROUPS).slice(0, ed ? 2 : 3).map(([g, names]) => { const h = boxes(names); return h && `<div class="box"><h3>${g}</h3><div class="fgrid">${h}</div>${g === "Vehicle" ? `<p class="hint">${esc(vinLine(c))}</p>${vinFix}` : ""}</div>`; }).join("")}
+        <div class="box"><h3>Records</h3><div class="kv">${[["In the inventory sheet", c.sheet_match.yard_id ? "Yes, " + c.sheet_match.yard_id : "No" + (c.sheet_match.maybe ? `, possibly ${c.sheet_match.maybe.join(" or ")}` : "")], ["Sell whole?", c.sell_whole], ["Specs from", c.spec.src ? `${c.spec.src} (${c.spec.conf})` : c.decoded.src], ["Last changed", new Date(r.updated_at).toLocaleString("en-CA", {dateStyle: "medium", timeStyle: "short"})]].filter(x => x[1]).map(([a, b]) => `<div><span>${a}</span>${esc(b)}</div>`).join("")}${c.gps ? `<div><span>Yard position</span><a href="https://maps.apple.com/?ll=${c.gps[0]},${c.gps[1]}&z=19" target="_blank" rel="noopener">Open in Maps</a></div>` : ""}</div></div>
+        ${ed ? `<button type="button" class="ib del" id="lDrop">Remove this car</button>` : ""}</div></div>`;
+    const photos = `${ed ? `<div class="box addbar"><div class="row"><button type="button" class="ib pri" id="lCam">Take photo</button><button type="button" class="ib" id="lPick">Choose photos</button><label>Label as <select id="lType">${types(shootType)}</select></label></div>
+        ${c.need.all.length ? `<p class="hint">Still to take. Tap one to open the camera:</p><div class="summary" id="lNeed">${c.need.all.map(x => `<button type="button" class="chip${c.need.around.includes(x) ? " bad" : ""}" data-t="${SHOT.find(([s]) => x.startsWith(s))[1]}">${esc(x)}</button>`).join("")}</div>` : ""}</div>
+        ${ph.length ? `<p class="hint">Drag photos into the order you want (on a phone, drag the dots). The first one is the cover.</p>` : ""}` : ""}
+      <div class="tiles" id="lTiles">${ph.map((p, k) => `<figure data-f="${esc(p.file)}"><button type="button" class="pic" aria-label="Open photo ${k + 1}"><img loading="lazy" draggable="false" src="${img(p.file, "thumb")}" alt="">${p.file === hero(c) ? `<em>Cover</em>` : ""}</button>
+        ${ed ? `<figcaption><button type="button" class="grip" aria-label="Move photo ${k + 1}. Use the arrow keys.">⠿</button><select aria-label="What photo ${k + 1} shows">${types(p.type)}</select><button type="button" class="x" aria-label="Remove photo ${k + 1}">&times;</button></figcaption>` : `<figcaption>${esc(TYPE[p.type] || p.type)}</figcaption>`}</figure>`).join("")}</div>
+      ${ed && c.gone.length ? `<details class="box parts"><summary>Removed photos <em>${c.gone.length}</em></summary><div class="tiles" id="lGone">${c.gone.map(p => `<figure><div class="pic"><img loading="lazy" src="${store(p.thumb_path)}" alt=""></div><figcaption><button type="button" class="ib" data-f="${esc(p.name)}">Put back</button></figcaption></figure>`).join("")}</div></details>` : ""}
+      ${ed ? `<p class="hint">You can also drop picture files anywhere on this window. Weak signal? Shoot with the normal Camera app and use Choose photos later.</p>` : ""}`;
+    const damage = `<div class="split dmg"><div class="box" style="text-align:center"><h3>Damage map</h3>${diagram(c.panels, 190)}<div class="legend"><span class="chip good">Good</span><span class="chip warn">Minor</span><span class="chip bad">Major</span><span class="chip">Not seen</span></div>${ed ? `<p class="hint">Tap a panel to jump to it.</p>` : ""}</div>
+      <div><div class="box"><h3>Condition</h3><div class="fgrid">${["Main damage", "Other damage", "Airbags"].map(x => box(c, F_AT[x])).join("")}${box(c, F_AT["What's wrong with it"], "wide")}</div></div>
+      <div class="box"><h3>Panels</h3>${PANELS.map((k, j) => ed ? `<div class="prow" data-grade="${esc(K["g" + j].get(c))}">${box(c, "g" + j)}${box(c, "t" + j)}</div>` : `<div class="prow ro"><span>${esc(k)}</span><span><span class="st ${GRADE[K["g" + j].get(c)] || "na"}">${esc(K["g" + j].get(c))}</span> <span class="pnote">${esc(c.panels[k]?.note)}</span></span></div>`).join("")}
+      ${(c.extra_damage || []).map(x => `<div class="prow ro"><span>${esc(x.part)}</span><span><span class="st bad">${esc(x.grade)}</span> <span class="pnote">${esc(x.note)}</span></span></div>`).join("")}</div></div></div>`;
+    const parts = `<div class="box"><h3>Parts list</h3>${STATUS.map(([s, cls]) => { const ps = c.parts.filter(p => p.status === s); return ps.length ? `<details class="parts"${s === "Likely good" ? " open" : ""}><summary><i class="${cls}"></i>${s} <em>${ps.length}</em></summary><table>${ps.map(p => `<tr><td>${esc(p.part)}</td><td class="pnote">${esc(p.why)}</td></tr>`).join("")}</table></details>` : ""; }).join("")}<p class="hint">Worked out from the panel grades and airbags on the Damage tab.</p></div>`;
+    const job = (t, on) => `<li><label class="ck"><input type="checkbox" data-job="${esc(t)}"${on ? " checked" : ""}${ed ? "" : " disabled"}><span>${esc(t)}</span></label></li>`;
+    const jobs = `${c.need.all.length ? `<div class="box"><h3>Photos to take</h3><div class="summary">${shots(c)}</div>${ed ? `<button type="button" class="ib" style="margin-top:12px" data-go="Photos">Go to photos</button>` : ""}</div>` : ""}
+      <div class="box"><h3>Jobs on this car</h3><ul class="jobs" id="lJobs">${c.ask.map(t => job(t)).join("") || "<li class='hint'>Nothing left to do.</li>"}${(c.ask_done || []).map(t => job(t, true)).join("")}</ul>${ed ? `<form class="row" id="lTaskF"><input id="lTask" placeholder="Add a job, like: check for a catalytic converter" aria-label="New job" autocomplete="off"><button class="ib pri">Add</button></form>` : ""}</div>`;
+    const history = `<div class="box"><h3>What changed</h3><div id="lHist" class="hint">Loading…</div></div>`;
+    return `<div class="dh"><button class="ib" id="pCar" aria-label="Previous car" ${i <= 0 ? "disabled" : ""}>&larr;</button>
+        <h2 id="dTitle">${esc(c.id)} · ${esc(ymm(c) || "New car")} <small>${esc(c.decoded.trim || "")}</small></h2>
+        <button class="ib" id="nCar" aria-label="Next car" ${i < 0 || i >= list.length - 1 ? "disabled" : ""}>&rarr;</button><button class="ib" id="dClose">Close</button></div>
+      <div class="tabs" role="tablist">${tabs.map(t => `<button type="button" role="tab" aria-selected="${t === tab}" data-go="${t}">${t}${n[t] ? ` <em>${n[t]}</em>` : ""}</button>`).join("")}</div>
+      <div class="db live">${sec("Overview", overview)}${sec("Photos", photos)}${sec("Damage", damage)}${sec("Parts", parts)}${sec("To do", jobs)}${ed ? sec("History", history) : ""}</div>`;
   };
+  const vinLine = c => !c.vin.v ? "VIN not read yet." : c.vin.check_digit === "pass" ? "VIN passes the check." : c.vin.check_digit === "fail" ? "This VIN fails the check: one character is probably wrong." : "This VIN is only partly confirmed.";
+  function profit(c) {
+    const m = money.get(c.id); if (!m || m.paid == null || m.sold_for == null && m.asking == null) return "";
+    const p = (m.sold_for ?? m.asking) - m.paid;
+    return `<p class="hint">${m.sold_for != null ? "Made" : "Would make"} <b class="${p < 0 ? "err" : "ok"}">${p < 0 ? "-" : ""}${dollars(Math.abs(p))}</b>${m.sold_for != null ? "" : " at the asking price"}, before any repair or parts costs.</p>`;
+  }
+  function go(t) {
+    const d = $("dlg"); d.querySelectorAll(".fv.on").forEach(x => x.commit()); tab = t;
+    d.querySelectorAll("[data-tab]").forEach(s => s.hidden = s.dataset.tab !== t);
+    d.querySelectorAll("[role=tab]").forEach(b => b.setAttribute("aria-selected", b.dataset.go === t));
+    d.querySelector("[role=tab][aria-selected=true]").scrollIntoView({block: "nearest", inline: "nearest"});
+    d.querySelector(".db").scrollTop = 0;
+    if (t === "History") history_(cur);
+  }
+
   L.bind = c => {
-    editing = dirty = false;
+    const dlg = $("dlg"), id = c.id, q = s => dlg.querySelector(s);
+    dlg.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
+    q(".tabs").onkeydown = e => { const bs = [...q(".tabs").children], i = bs.indexOf(document.activeElement), n = bs[i + (e.key === "ArrowRight") - (e.key === "ArrowLeft")]; e.stopPropagation(); if (n && n !== bs[i]) { n.focus(); go(n.dataset.go); } };
+    if (tab === "History") history_(c);
+    if ($("big")) {
+      const mark = () => $("big").dataset.f = cur.photos[pi]?.file; mark(); $("big").addEventListener("load", mark);
+      let x0; q(".viewer").ontouchstart = e => x0 = e.touches.length === 1 ? e.touches[0].clientX : null;
+      q(".viewer").ontouchend = e => { const dx = x0 == null ? 0 : e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 45) showPhoto(pi + (dx < 0 ? 1 : -1)); };
+    }
+    $("lTiles").onclick = e => {
+      const f = e.target.closest("figure"); if (!f) return;
+      if (e.target.closest(".x")) return dropPhoto(f.dataset.f);
+      if (e.target.closest(".pic") && !dragged) { go("Overview"); showPhoto(cur.photos.findIndex(p => p.file === f.dataset.f)); }
+    };
+    dlg.ondragover = dlg.ondrop = null;
     if (!L.editor) return;
-    const id = c.id, shoot = (input, t) => { shootType = t || $("lType").value; $("lType").value = shootType; const i = $(input); i.value = ""; i.onchange = () => add(id, shootType, i.files); i.click(); };
+    dlg.ondragover = e => e.dataTransfer.types.includes("Files") && e.preventDefault();
+    dlg.ondrop = e => { if ($("lForm") || !e.dataTransfer.files.length) return; e.preventDefault(); add(id, shootType, e.dataTransfer.files); };
+    q(".db").onclick = e => { const b = e.target.closest("button.fv"); b && editBox(b, CARS.find(x => x.id === id) || c); };
+    q(".db").onchange = e => { const k = e.target.dataset.k; if (k && e.target.tagName === "SELECT") Promise.resolve(K[k].save(id, e.target.value)).then(() => toast("Saved"), err => { toast(why(err)); redraw(cur); }); };
     $("lPath").onclick = e => { const b = e.target.closest("button"); if (b) quick(id, {path: b.textContent === c.row.path ? null : b.textContent}); };
     $("lStage").onchange = e => quick(id, {stage: e.target.value});
     $("lClear").onchange = e => quick(id, {cleared: e.target.checked});
-    $("lEdit").onclick = () => edit(c);
-    $("lDrop").onclick = () => { if (confirm(`Remove ${id} from the catalogue?`)) save(id, () => ({removed_at: new Date().toISOString()})).then(() => { $("dlg").close(); load(CARS.filter(x => x.id !== id)); toast(`${id} removed`, "Undo", () => quick(id, {removed_at: null}, `${id} is back`)); }, e => toast(why(e))); };
+    $("lDrop").onclick = () => { if (confirm(`Remove ${id} from the catalogue?`)) save(id, () => ({removed_at: new Date().toISOString()}), true).then(() => { dlg.close(); load(CARS.filter(x => x.id !== id)); toast(`${id} removed`, "Undo", () => quick(id, {removed_at: null}, `${id} is back`)); }, e => toast(why(e))); };
+    if ($("lFill")) $("lFill").onclick = async e => {
+      e.target.disabled = true;
+      try {
+        const got = await lookup(c.vin.v), blank = Object.entries(got).filter(([k, v]) => v && !K[F_AT[k]].get(c));
+        if (!blank.length) { e.target.disabled = false; return toast("Nothing to fill in: everything the VIN tells us is already here."); }
+        await saveData(id, d => blank.forEach(([k, v]) => FIELDS[F_AT[k].slice(1)][2](d, v))); toast(`Filled in ${blank.map(x => x[0].toLowerCase()).join(", ")}`);
+      } catch (err) { e.target.disabled = false; toast(why(err)); }
+    };
+    // photos
+    const shoot = (input, t) => { shootType = t || $("lType").value; $("lType").value = shootType; const i = $(input); i.value = ""; i.onchange = () => add(id, shootType, i.files); i.click(); };
     $("lType").onchange = e => shootType = e.target.value;
     $("lCam").onclick = () => shoot("lCamIn"); $("lPick").onclick = () => shoot("lPickIn");
     if ($("lNeed")) $("lNeed").onclick = e => { const b = e.target.closest("button"); b && shoot("lCamIn", b.dataset.t); };
-    if (c.photos.length) {
-      const sync = () => $("lThis").innerHTML = types(cur.photos[pi].type), big = $("big"); sync(); big.addEventListener("load", sync);
-      $("lThis").onchange = e => setPhoto(cur.photos[pi].file, {type: e.target.value}, "Saved");
-      $("lGone").onclick = () => setPhoto(cur.photos[pi].file, {removed_at: new Date().toISOString()}, "Photo removed", {removed_at: null});
-    }
+    if ($("lGone")) $("lGone").onclick = e => { const b = e.target.closest("button"); b && setPhoto(b.dataset.f, {removed_at: null}, "Photo is back"); };
+    $("lTiles").onchange = e => { e.stopPropagation(); setPhoto(e.target.closest("figure").dataset.f, {type: e.target.value}, "Saved"); };
+    sorter($("lTiles"), names => setOrder(id, names, "Order saved"));
+    // jobs
+    $("lJobs").onchange = e => { const t = e.target.dataset.job, on = e.target.checked; saveData(id, d => { const from = on ? "ask" : "ask_done", to = on ? "ask_done" : "ask"; d[from] = (d[from] || []).filter(x => x !== t); d[to] = [...(d[to] || []).filter(x => x !== t), t]; }).then(() => toast(on ? "Done" : "Back on the list"), err => { toast(why(err)); redraw(cur); }); };
+    $("lTaskF").onsubmit = e => { e.preventDefault(); const t = $("lTask").value.trim(); if (!t) return; $("lTask").blur(); saveData(id, d => d.ask = [...(d.ask || []).filter(x => x !== t), t]).then(() => { toast("Job added"); $("lTask")?.focus(); }, err => toast(why(err))); };
+    q(".dmg svg").onclick = e => { const k = e.target.dataset.panel, s = k && q(`[data-k="g${PANELS.indexOf(k)}"]`); if (s) { s.scrollIntoView({block: "center", behavior: "smooth"}); s.focus({preventScroll: true}); } };
   };
 
-  // ---- edit and add
-  function field([label, get, , kind], i, d, pre) {
-    const v = get(d), n = `${pre}${i}`;
-    return kind === "area" ? `<label class="wide">${label}<textarea name="${n}" rows="3">${esc(v)}</textarea></label>`
-      : `<label>${esc(label)}${Array.isArray(kind) ? `<select name="${n}">${opts(kind, v)}</select>` : `<input name="${n}" value="${esc(v)}" autocomplete="off"${kind === "numeric" ? ' inputmode="numeric"' : ""}${label === "VIN" ? ' autocapitalize="characters" spellcheck="false"' : ""}>`}</label>`;
-  }
-  function edit(c) {
-    const fresh = !c, d = fresh ? blankCar("") : structuredClone(c.row.data), dlg = $("dlg");
-    const nextId = "NS-" + (Math.max(106, ...CARS.map(x => +(x.id.match(/^NS-(\d+)$/) || [])[1] || 0)) + 1);
-    dlg.innerHTML = `<div class="dh"><h2 id="dTitle">${fresh ? "Add a car" : `Edit ${esc(c.id)}`}</h2><button class="ib" id="dClose">Cancel</button></div>
-      <form class="db" id="lForm">
-        ${fresh ? `<div class="box"><div class="form"><label>Unit number<input name="id" required value="${nextId}" pattern="[A-Za-z0-9][A-Za-z0-9\\-]{0,19}" title="Letters, numbers and dashes" autocapitalize="characters"></label></div><p class="hint">Use the YD- number if the car is in the inventory sheet. Save first, then add photos.</p></div>` : ""}
-        <div class="box"><h3>Vehicle</h3><div class="form">${FIELDS.map((f, i) => field(f, i, d, "f")).join("")}
-          <label class="wide">Notes (anyone with the link can read these)<textarea name="notes" rows="3">${esc(c?.row.notes)}</textarea></label></div></div>
-        <div class="box"><h3>Panels</h3><div class="form">${PANEL_FIELDS.map((f, i) => field(f, i, d, "p")).join("")}</div><p class="hint">The parts list follows these grades.</p></div>
-        <div class="savebar"><button class="ib pri">Save</button><p class="err" id="lErr" role="alert"></p></div></form>`;
-    if (!dlg.open) dlg.showModal();
-    editing = true; dirty = false;
-    const form = $("lForm"), was = Object.fromEntries(new FormData(form));
-    form.oninput = () => dirty = true;
-    $("dClose").onclick = () => leave() && (fresh ? dlg.close() : open(CARS.find(x => x.id === c.id) || c, true, pi));
-    form.onsubmit = async e => {
-      e.preventDefault();
-      const now = Object.fromEntries(new FormData(form)), btn = form.querySelector(".savebar button");
-      const changed = [...FIELDS.map((f, i) => [f, "f" + i]), ...PANEL_FIELDS.map((f, i) => [f, "p" + i])].filter(([, n]) => now[n] !== was[n]);
-      const vin = changed.find(([f]) => f[0] === "VIN"), clean = vin && now[vin[1]].toUpperCase().replace(/[\s-]/g, "");
-      if (clean && vinCheck(clean) !== "pass" && !confirm(`${clean} doesn't pass the VIN check, so a character is probably misread or missing. Save it anyway?`)) return;
-      const apply = data => { data = structuredClone(data); changed.forEach(([f, n]) => f[2](data, now[n].trim())); return data; };
-      btn.disabled = true; $("lErr").textContent = "";
-      try {
-        let car;
-        if (fresh) {
-          const id = now.id.trim().toUpperCase(), {error} = await sb.from("cars").insert({id, data: apply(blankCar(id)), notes: now.notes.trim() || null});
-          if (error) throw error.code === "23505" ? new Error(`${id} is already used. Pick another unit number.`) : error;
-          car = toCar(await getRow(id)); put(car);
-        } else car = await save(c.id, row => ({data: apply(row.data), ...(now.notes !== was.notes ? {notes: now.notes.trim() || null} : {})}));
-        editing = dirty = false; open(car, true, fresh ? 0 : pi); toast(fresh ? `${car.id} added. Now take its photos.` : "Saved");
-      } catch (e) { btn.disabled = false; $("lErr").textContent = why(e); }
+  // Drag to reorder. Mouse: grab the picture. Touch: grab the dots, so the page still scrolls. Keyboard: arrow keys on the dots.
+  let dragged = false;
+  function sorter(el, drop) {
+    const names = () => [...el.children].map(f => f.dataset.f), db = el.closest(".db");
+    el.onpointerdown = e => {
+      const f = e.target.closest("figure"), grip = e.target.closest(".grip"); dragged = false;
+      if (!f || e.button || !grip && (e.pointerType !== "mouse" || !e.target.closest(".pic"))) return;
+      const x0 = e.clientX, y0 = e.clientY, start = names(), home = f.nextSibling; let on = false;
+      const move = ev => {
+        if (ev.pointerId !== e.pointerId) return;
+        if (!on && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+        if (!on) { on = dragged = true; f.classList.add("drag"); }
+        const r = db.getBoundingClientRect(); if (ev.clientY < r.top + 60) db.scrollTop -= 14; else if (ev.clientY > r.bottom - 60) db.scrollTop += 14;
+        const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest("#lTiles > figure");
+        if (over && over !== f) { const all = [...el.children]; all.indexOf(over) > all.indexOf(f) ? over.after(f) : over.before(f); }
+      };
+      const end = ev => {
+        if (ev.pointerId !== e.pointerId) return;
+        removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", end); f.classList.remove("drag");
+        if (ev.type === "pointercancel") return el.insertBefore(f, home);
+        if (on && names().join() !== start.join()) drop(names());
+        setTimeout(() => dragged = false);
+      };
+      addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("pointercancel", end);
+    };
+    let wait;
+    el.onkeydown = e => {
+      const f = e.target.closest(".grip") && e.target.closest("figure"), d = {ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1}[e.key]; if (!f || !d) return;
+      e.preventDefault(); e.stopPropagation();
+      const to = d < 0 ? f.previousElementSibling : f.nextElementSibling; if (!to) return;
+      d < 0 ? to.before(f) : to.after(f); e.target.focus(); clearTimeout(wait); wait = setTimeout(() => drop(names()), 900);
     };
   }
-  const leave = () => !dirty || confirm("Leave without saving your changes?") ? (editing = dirty = false, true) : false;
+
+  // ---- history: each record is the car before a change, so compare neighbours to see what changed
+  async function history_(c) {
+    const el = $("lHist"); if (!el) return;
+    try {
+      const rows = must(await sb.rpc("car_history", {car: c.id})); if (!el.isConnected) return;
+      const read = {
+        cars: r => ({...Object.fromEntries(Object.entries(K).filter(([k]) => /^[fgt]/.test(k)).map(([k, d]) => [k[0] === "t" ? `${PANELS[k.slice(1)]} note` : d.label, show(d, d.get({...structuredClone(r.data), panels: r.data.panels || {}}))])), "Path": r.path, "Stage": r.stage, "Cleared to sell": r.cleared ? "Yes" : "No", "Notes": r.notes, "Photo order": (r.data.order || []).join(), "Jobs": (r.data.ask || []).join("; "), "Removed": r.removed_at ? "Yes" : "No"}),
+        photos: r => ({[`Photo ${TYPE[r.type] || r.type}`]: r.removed_at ? "not shown" : "in the catalogue", "Photo label": TYPE[r.type] || r.type}),
+        car_money: r => Object.fromEntries(MONEY.map(([l, col, kind = "money"]) => [l, show({kind}, r[col])]))};
+      const now = {cars: c.row, car_money: money?.get(c.id)}, names = Object.fromEntries(c.row.photos.map(p => [p.name, p])), out = [];
+      rows.forEach((h, i) => {
+        const same = x => x.tbl === h.tbl && (h.tbl !== "photos" || x.old.name === h.old.name), later = rows.slice(0, i).findLast(same)?.old || (h.tbl === "photos" ? names[h.old.name] : now[h.tbl]); if (!later) return;
+        const a = read[h.tbl](h.old), b = read[h.tbl](later), diff = Object.keys(b).filter(k => (a[k] ?? "") !== (b[k] ?? ""));
+        const line = k => k === "Photo order" ? "Photos put in a new order" : k === "Jobs" ? "Job list changed" : `${esc(k)}: <s>${esc(a[k] || "blank")}</s> → <b>${esc(b[k] || "blank")}</b>`;
+        if (diff.length) out.push(`<li><span>${esc(new Date(h.at).toLocaleString("en-CA", {dateStyle: "medium", timeStyle: "short"}))} · ${esc(h.who || "Supabase")}</span>${diff.map(line).join("<br>")}</li>`);
+      });
+      el.className = ""; el.innerHTML = out.length ? `<ul class="hist">${out.join("")}</ul>` : `<p class="hint">No changes yet. Every edit from now on shows up here with who made it.</p>`;
+    } catch (e) { if (el.isConnected) el.textContent = /find the function|schema cache/i.test(e.message) ? "Run setup2.sql in Supabase to see the history here." : why(e); }
+  }
+
+  // ---- add a car
+  const FIRST = ["VIN", "Year", "Make", "Model", "Trim", "Colour", "Plate", "Yard spot"];
+  function addCar() {
+    const dlg = $("dlg"), nextId = "NS-" + (Math.max(106, ...CARS.map(x => +(x.id.match(/^NS-(\d+)$/) || [])[1] || 0)) + 1);
+    dlg.innerHTML = `<div class="dh"><h2 id="dTitle">Add a car</h2><button class="ib" id="dClose">Cancel</button></div>
+      <form class="db live" id="lForm"><div class="box"><div class="form">
+        <label>Unit number<input name="id" required value="${nextId}" pattern="[A-Za-z0-9][A-Za-z0-9\\-]{0,19}" title="Letters, numbers and dashes" autocapitalize="characters" autocomplete="off"></label>
+        ${FIRST.map(l => `<label>${l}<input name="${F_AT[l]}" autocomplete="off"${l === "VIN" ? ' autocapitalize="characters" spellcheck="false"' : ""}></label>`).join("")}</div>
+        <p class="hint" id="lVin">Type the VIN and the year, make, model and engine fill themselves in. Use the YD- number if the car is in the inventory sheet. Everything else can be added after.</p></div>
+        <div class="savebar"><button class="ib pri">Save and add photos</button><p class="err" id="lErr" role="alert"></p></div></form>`;
+    if (!dlg.open) dlg.showModal();
+    const form = $("lForm"), vin = form.elements[F_AT.VIN], err = $("lErr"); let got = {}, asked; dirty = false;
+    form.oninput = () => dirty = true; $("dClose").onclick = () => leave() && dlg.close();
+    vin.oninput = async () => {
+      const v = cleanVin(vin.value); if (v.length !== 17 || v === asked) return; asked = v;
+      if (vinCheck(v) !== "pass") return $("lVin").textContent = "That VIN doesn't pass the check. Look again at 8/B, 5/S, 0/D and 1/I.";
+      if (other(v)) return $("lVin").textContent = `Careful: ${other(v).id} (${ymm(other(v))}) already has this VIN.`;
+      $("lVin").textContent = "Looking up the VIN…";
+      try { const r = await lookup(v); if (asked !== v || !form.isConnected) return; got = r; for (const l of FIRST) if (got[l] && !form.elements[F_AT[l]].value) form.elements[F_AT[l]].value = got[l]; $("lVin").textContent = `VIN passes: ${[got.Year, got.Make, got.Model, got.Engine].filter(Boolean).join(" ")}`; }
+      catch { asked = ""; $("lVin").textContent = "VIN passes, but the lookup didn't answer. Fill in the rest by hand."; }
+    };
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const now = Object.fromEntries(new FormData(form)), btn = form.querySelector(".savebar button"), id = now.id.trim().toUpperCase(), v = cleanVin(now[F_AT.VIN]);
+      if (!vinOk(v, id)) return;
+      const data = blankCar(id);
+      if (v === asked) ["Engine", "Transmission", "Drive", "Body"].forEach(l => got[l] && FIELDS[F_AT[l].slice(1)][2](data, got[l])); // details the VIN gave that the short form doesn't show
+      FIRST.forEach(l => now[F_AT[l]].trim() && FIELDS[F_AT[l].slice(1)][2](data, now[F_AT[l]].trim()));
+      btn.disabled = true; err.textContent = "";
+      try {
+        const {error} = await sb.from("cars").insert({id, data});
+        if (error) throw error.code === "23505" ? new Error(`${id} is already used. Pick another unit number.`) : error;
+        const car = toCar(await getRow(id)); dirty = false; put(car); tab = "Photos"; open(car); toast(`${id} added. Now take its photos.`);
+      } catch (e) { btn.disabled = false; err.textContent = why(e); }
+    };
+  }
+  const leave = () => !dirty || confirm("Leave without saving this car?") ? (dirty = false, true) : false;
+
+  // ---- table view and changing many cars at once
+  const SORTS = {"Unit": c => c.id.replace(/\d+/, n => n.padStart(5, "0")), "Vehicle": c => [c.decoded.make, model(c)].join(" ").toLowerCase(), "Path": c => c.row.path || "~", "Stage": c => STAGES.indexOf(c.row.stage), "Spot": c => c.yard_spot || "~", "Asking": c => -(asking(c) ?? -1), "Good parts": c => -goodN(c), "To shoot": c => -c.need.all.length, "Changed": c => -new Date(c.row.updated_at)};
+  L.table = () => {
+    if (view !== "table") return "";
+    if (sortBy) { const k = SORTS[sortBy.col]; list.sort((a, b) => { const x = k(a), y = k(b); return (x < y ? -1 : x > y ? 1 : 0) * sortBy.dir; }); }
+    const pick = (cls, o, v, none) => L.editor ? `<select class="${cls}" aria-label="${cls === "tPath" ? "Path" : "Stage"}">${none ? `<option value="">Not decided</option>` : ""}${opts(o, v)}</select>` : esc(v || "Not decided");
+    const heads = Object.keys(SORTS).filter(h => h !== "Asking" || money);
+    return `<div class="twrap"><table class="inv"><thead><tr><th></th>${heads.map(h => `<th aria-sort="${sortBy?.col === h ? (sortBy.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-sort="${h}">${h}</button></th>`).join("")}</tr></thead><tbody>${list.map(c => `<tr data-id="${esc(c.id)}"><td class="tp">${hero(c) ? `<img loading="lazy" src="${img(hero(c), "thumb")}" alt="">` : ""}</td><td><button type="button" class="tid">${esc(c.id)}</button></td>
+      <td><b>${esc(ymm(c))}</b><small>${esc([c.colour, c.plate, c.vin.v].filter(Boolean).join(" · "))}</small></td><td>${pick("tPath", PATHS, c.row.path, true)}</td><td>${pick("tStage", STAGES, c.row.stage)}</td><td>${esc(c.yard_spot)}</td>${money ? `<td>${asking(c) != null ? dollars(asking(c)) : ""}</td>` : ""}<td>${goodN(c)} of ${c.parts.length}</td><td>${c.need.all.length || "Done"}</td><td>${esc(new Date(c.row.updated_at).toLocaleDateString("en-CA", {month: "short", day: "numeric"}))}</td></tr>`).join("")}</tbody></table></div>`;
+  };
+  L.after = () => {
+    grid.classList.toggle("picking", !!picked);
+    grid.querySelectorAll("[data-id]").forEach(el => el.classList.toggle("picked", !!picked?.has(el.dataset.id)));
+    $("lBulk").hidden = !picked; if (picked) $("lN").textContent = picked.size ? `${picked.size} selected` : "Tap the cars you want";
+    $("lBulk").querySelectorAll("select,.need1").forEach(x => x.disabled = !picked?.size);
+  };
+  const setPicked = p => { picked = p; $("lSel").setAttribute("aria-pressed", !!p); L.after(); };
+  async function bulk(patch, what) {
+    const ids = [...picked], bad = []; let n = 0; if (ids.length > 1 && !confirm(`${what} on ${ids.length} cars?`)) return;
+    toast(`Changing ${ids.length} cars…`, 0, 0, true);
+    const got = new Map(), todo = [...ids];
+    await Promise.all(Array.from({length: 4}, async () => { for (let id; id = todo.shift();) { try { got.set(id, await save(id, patch, true)); n++; } catch (e) { bad.push(id); } } }));
+    load(CARS.map(c => got.get(c.id) || c));
+    setPicked(bad.length ? new Set(bad) : new Set()); toast(bad.length ? `${n} changed. Didn't work for ${bad.join(", ")}: they're still selected, try again.` : `${n} car${n === 1 ? "" : "s"} changed`);
+  }
 
   // ---- export
   function saveFile(name, text, type) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
   const cell = v => { v = String(v ?? ""); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; }; // ' stops a spreadsheet running text as a formula
-  const COLS = [["Unit", c => c.id], ["Path", c => c.row.path], ["Stage", c => c.row.stage], ["Cleared to sell", c => c.row.cleared ? "Yes" : "No"], ["In sheet", c => c.sheet_match.yard_id ? "Yes" : "No"],
-    ...FIELDS.map(([l, get]) => [l, get]), ["VIN check", c => c.vin.check_digit], ["Sell whole?", c => c.sell_whole], ["Parts likely good", goodN2], ["Photos", c => c.photos.length], ["Photos still to take", c => c.need.all.join("; ")], ["Notes", c => c.row.notes], ["Last changed", c => c.row.updated_at]];
-  function goodN2(c) { return c.parts.filter(p => p.status === "Likely good").length; }
-  L.csv = cars => "\uFEFF" + [COLS.map(([h]) => cell(h)).join(","), ...cars.map(c => COLS.map(([, f]) => cell(f(c))).join(","))].join("\r\n");
+  const COLS = () => [["Unit", c => c.id], ["Path", c => c.row.path], ["Stage", c => c.row.stage], ["Cleared to sell", c => c.row.cleared ? "Yes" : "No"], ["In sheet", c => c.sheet_match.yard_id ? "Yes" : "No"],
+    ...FIELDS.map(([l, get]) => [l, get]), ["VIN check", c => c.vin.check_digit], ["Sell whole?", c => c.sell_whole], ["Parts likely good", goodN], ["Photos", c => c.photos.length], ["Photos still to take", c => c.need.all.join("; ")], ["Jobs", c => c.ask.join("; ")], ["Notes", c => c.row.notes],
+    ...(money ? MONEY.map(([l, col]) => [l, c => money.get(c.id)?.[col]]) : []), ["Last changed", c => c.row.updated_at]];
+  L.csv = cars => { const cols = COLS(); return "\uFEFF" + [cols.map(([h]) => cell(h)).join(","), ...cars.map(c => cols.map(([, f]) => cell(f(c))).join(","))].join("\r\n"); };
   const today = () => new Date().toLocaleDateString("en-CA");
   async function backup() {
-    try { saveFile(`catalogue-backup-${today()}.json`, JSON.stringify(must(await sb.from("cars").select("*,photos(*)").order("id").limit(1000))), "application/json"); toast("Backup saved: every car and its details, not the picture files"); } catch (e) { toast(why(e)); }
+    try { const cars = must(await sb.from("cars").select("*,photos(*)").order("id").limit(1000)); saveFile(`catalogue-backup-${today()}.json`, JSON.stringify({cars, money: money && [...money.values()]}), "application/json"); toast("Backup saved: every car and its details, not the picture files"); } catch (e) { toast(why(e)); }
   }
 
   // ---- one-time move from the old catalogue. Safe to stop and press again: finished photos and cars are skipped.
@@ -281,16 +519,20 @@ window.LIVE = (() => {
   function setUser(session, ok) {
     L.editor = !!ok;
     $("lIn").hidden = !!session; $("lOut").hidden = !session;
-    for (const id of ["lAdd", "lBack"]) $(id).hidden = !ok;
+    for (const id of ["lAdd", "lBack", "lSel"]) $(id).hidden = !ok;
     if (session && !ok) toast(`${session.user.email} is signed in but isn't set up as an editor.`);
   }
+  function setView(v) { view = localStorage.view = v; document.querySelectorAll("#lView button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v)); render(); }
   L.start = async () => {
-    document.title = "Excel Auto Salvage · Live catalogue";
+    document.title = "Excel Auto Salvage · Live catalogue"; document.body.classList.add("is-live");
     document.querySelector(".tag").textContent = "Live catalogue";
-    document.querySelector(".lede").textContent = "Every car in the yard, with its specs, damage, photos and what we're doing with it. Anyone with the link can look; sign in to make changes.";
+    document.querySelector(".lede").remove();
     document.querySelector(".links").className = "lbtns";
-    document.querySelector(".lbtns").innerHTML = `<button class="ib pri" id="lAdd" hidden>+ Add car</button><button class="ib" id="lCsv">Export CSV</button><button class="ib" id="lBack" hidden>Backup</button><button class="ib" id="lMove" hidden>Move the old catalogue in</button><button class="ib" id="lIn" hidden>Sign in</button><button class="ib" id="lOut" hidden>Sign out</button>`;
-    $("lAdd").onclick = () => edit(); $("lBack").onclick = backup;
+    document.querySelector(".lbtns").innerHTML = `<button class="ib pri" id="lAdd" hidden>+ Add car</button><button class="ib" id="lIn" hidden>Sign in to edit</button><button class="ib" id="lMove" hidden>Move the old catalogue in</button>
+      <button class="ib" id="lMenuB" popovertarget="lMenu" aria-label="More">More</button><div id="lMenu" popover><button id="lCsv">Export CSV</button><button id="lBack" hidden>Download a backup</button><button id="lOut" hidden>Sign out</button></div>`;
+    $("lMenuB").addEventListener("click", () => { const r = $("lMenuB").getBoundingClientRect(); $("lMenu").style.top = r.bottom + 6 + "px"; $("lMenu").style.right = Math.max(8, innerWidth - r.right) + "px"; });
+    $("lMenu").onclick = () => $("lMenu").hidePopover();
+    $("lAdd").onclick = addCar; $("lBack").onclick = backup;
     $("lCsv").onclick = () => { saveFile(`catalogue-${today()}.csv`, L.csv(list), "text/csv"); toast(`${list.length} cars exported${list.length < CARS.length ? " (the ones showing with your filters)" : ""}`); };
     $("lMove").onclick = () => $("move").showModal(); $("mTry").onclick = () => move(3); $("mAll").onclick = () => move(Infinity); $("mStop").onclick = () => { stop = true; $("move").close(); };
     $("lIn").onclick = () => $("auth").showModal(); $("aNo").onclick = () => $("auth").close();
@@ -300,6 +542,21 @@ window.LIVE = (() => {
       const {error} = await sb.auth.signInWithPassword({email: $("aMail").value.trim(), password: $("aPass").value});
       if (error) { $("aErr").textContent = /invalid/i.test(error.message) ? "Wrong email or password." : why(error); $("aGo").disabled = false; } else location.reload();
     };
+    document.querySelectorAll("#lView button").forEach(b => { b.onclick = () => setView(b.dataset.v); b.setAttribute("aria-pressed", b.dataset.v === view); });
+    $("lMoreF").onclick = () => { const on = document.body.classList.toggle("allf"); $("lMoreF").setAttribute("aria-expanded", on); $("lMoreF").textContent = on ? "Fewer filters" : "More filters"; };
+    $("lSel").onclick = () => setPicked(picked ? null : new Set());
+    $("lAll").onclick = () => setPicked(new Set(list.map(c => c.id))); $("lStop").onclick = () => setPicked(null);
+    $("bPath").onchange = e => { const v = e.target.value; e.target.value = ""; if (v) bulk(() => ({path: v}), `Set ${v}`); };
+    $("bStage").onchange = e => { const v = e.target.value; e.target.value = ""; if (v) bulk(() => ({stage: v}), `Set ${v}`); };
+    $("bClear").onclick = () => bulk(() => ({cleared: true}), "Mark cleared to sell");
+    $("bSpot").onclick = () => { const v = prompt("Yard spot for these cars:"); if (v?.trim()) bulk(row => ({data: {...row.data, yard_spot: v.trim()}}), `Set spot ${v.trim()}`); };
+    grid.addEventListener("click", e => {
+      const s = e.target.closest("[data-sort]"); if (s) { const col = s.dataset.sort; sortBy = {col, dir: sortBy?.col === col ? -sortBy.dir : 1}; return render(); }
+      const el = e.target.closest("[data-id]"); if (!el || e.target.closest("select")) return;
+      if (picked) { e.stopImmediatePropagation(); picked.delete(el.dataset.id) || picked.add(el.dataset.id); L.after(); }
+      else if (el.tagName === "TR") open(CARS.find(c => c.id === el.dataset.id));
+    }, true);
+    grid.addEventListener("change", e => { const id = e.target.closest("[data-id]")?.dataset.id; if (id) quick(id, e.target.className === "tPath" ? {path: e.target.value || null} : {stage: e.target.value}, `${id} saved`).then(render); });
     grid.innerHTML = `<div class="empty">Loading cars…</div>`;
     try {
       const {data: {session}} = await sb.auth.getSession();
@@ -308,21 +565,24 @@ window.LIVE = (() => {
       if (!CARS.length) grid.innerHTML = `<div class="empty">${L.editor ? "Empty so far. Press “Move the old catalogue in” to start." : "No cars here yet."}</div>`;
     } catch (e) { grid.innerHTML = `<div class="empty">${/find the (table|function)|schema cache/i.test(e.message) ? "The database isn't set up yet: run setup.sql in Supabase." : "Couldn't load the cars: " + esc(why(e))}</div>`; }
     // Coming back to the page picks up what others changed; never while a car is open.
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - loadedAt > 6e4 && !$("dlg").open && !busy) refresh().catch(() => {}); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - loadedAt > 6e4 && !$("dlg").open && !busy && !picked) refresh().catch(() => {}); });
   };
   const sel = (id, label, html) => `<select id="${id}" aria-label="${label}">${html}</select>`;
   // Called by the page once its helpers exist, before it wires up the filters; returns the extra filter ids.
   L.setup = () => {
-  $("fMake").insertAdjacentHTML("beforebegin", sel("fPath", "Path", `<option value="">Any path</option><option value="none">Not decided</option>${opts(PATHS)}`) + sel("fStage", "Stage", `<option value="">Any stage</option>${opts(STAGES)}`));
-  $("fBatch").insertAdjacentHTML("beforeend", `<option value="live">Added in the app</option>`);
-  document.body.insertAdjacentHTML("beforeend", `<div id="toast" popover="manual"></div>
-    <input type="file" id="lCamIn" accept="image/*" capture="environment" hidden><input type="file" id="lPickIn" accept="image/*" multiple hidden>
-    <dialog id="auth" class="small" aria-labelledby="aT"><h2 id="aT">Sign in to edit</h2><form id="aForm" style="display:grid;gap:12px"><label>Email<input id="aMail" type="email" autocomplete="username" required></label><label>Password<input id="aPass" type="password" autocomplete="current-password" required></label><p class="err" id="aErr" role="alert"></p><div class="row" style="margin:0"><button class="ib pri" id="aGo">Sign in</button><button type="button" class="ib" id="aNo">Cancel</button></div></form></dialog>
-    <dialog id="move" class="small" aria-labelledby="mT"><h2 id="mT">Move the old catalogue in</h2><p>Copies the cars and photos from Maz's link into this one. Best on a computer with good internet. If it stops, press the button again and it carries on.</p><progress id="mBar" value="0" max="1"></progress><p id="mSay" role="status">Start with 3 cars to check it works.</p><div class="row" style="margin:0"><button class="ib pri" id="mTry">Move 3 cars</button><button class="ib" id="mAll">Move everything</button><button class="ib" id="mStop">Stop / close</button></div></dialog>`);
-  // Esc or a tap outside must not throw away an unsaved edit.
-  $("dlg").addEventListener("cancel", e => { if (editing && !leave()) e.preventDefault(); });
-  $("dlg").addEventListener("click", e => { if (e.target.id === "dlg" && editing && !leave()) e.stopImmediatePropagation(); }, true);
-  return ["fPath", "fStage"];
+    $("fMake").insertAdjacentHTML("beforebegin", sel("fPath", "Path", `<option value="">Any path</option><option value="none">Not decided</option>${opts(PATHS)}`) + sel("fStage", "Stage", `<option value="">Any stage</option>${opts(STAGES)}<option value="cleared">Cleared to sell</option>`));
+    $("fBatch").insertAdjacentHTML("beforeend", `<option value="live">Added in the app</option>`);
+    $("fSort").insertAdjacentHTML("afterend", `<button type="button" class="ib" id="lMoreF" aria-expanded="false">More filters</button>`);
+    $("count").insertAdjacentHTML("afterend", `<span class="tools"><button type="button" class="ib" id="lSel" aria-pressed="false" hidden>Select</button><span class="seg2" id="lView" role="group" aria-label="View"><button type="button" data-v="cards">Cards</button><button type="button" data-v="table">Table</button></span></span>`);
+    document.body.insertAdjacentHTML("beforeend", `<div id="toast" popover="manual"></div>
+      <div id="lBulk" role="region" aria-label="Change selected cars" hidden><b id="lN"></b><select id="bPath" aria-label="Set path"><option value="">Set path…</option>${opts(PATHS)}</select><select id="bStage" aria-label="Set stage"><option value="">Set stage…</option>${opts(STAGES)}</select><button type="button" class="ib need1" id="bSpot">Set spot</button><button type="button" class="ib need1" id="bClear">Cleared to sell</button><button type="button" class="ib" id="lAll">Select all showing</button><button type="button" class="ib" id="lStop">Done</button></div>
+      <input type="file" id="lCamIn" accept="image/*" capture="environment" hidden><input type="file" id="lPickIn" accept="image/*" multiple hidden>
+      <dialog id="auth" class="small" aria-labelledby="aT"><h2 id="aT">Sign in to edit</h2><form id="aForm" style="display:grid;gap:12px"><label>Email<input id="aMail" type="email" autocomplete="username" required></label><label>Password<input id="aPass" type="password" autocomplete="current-password" required></label><p class="err" id="aErr" role="alert"></p><div class="row" style="margin:0"><button class="ib pri" id="aGo">Sign in</button><button type="button" class="ib" id="aNo">Cancel</button></div></form></dialog>
+      <dialog id="move" class="small" aria-labelledby="mT"><h2 id="mT">Move the old catalogue in</h2><p>Copies the cars and photos from Maz's link into this one. Best on a computer with good internet. If it stops, press the button again and it carries on.</p><progress id="mBar" value="0" max="1"></progress><p id="mSay" role="status">Start with 3 cars to check it works.</p><div class="row" style="margin:0"><button class="ib pri" id="mTry">Move 3 cars</button><button class="ib" id="mAll">Move everything</button><button class="ib" id="mStop">Stop / close</button></div></dialog>`);
+    // Esc or a tap outside must not throw away a half-filled new car.
+    $("dlg").addEventListener("cancel", e => { if (dirty && !leave()) e.preventDefault(); });
+    $("dlg").addEventListener("click", e => { if (e.target.id === "dlg" && dirty && !leave()) e.stopImmediatePropagation(); }, true);
+    return ["fPath", "fStage"];
   };
   return L;
 })();
