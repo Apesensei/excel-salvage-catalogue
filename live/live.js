@@ -245,8 +245,8 @@ window.LIVE = (() => {
   const asking = c => money?.get(c.id)?.asking;
   L.chips = c => (c.row.path ? `<span class="chip path">${esc(c.row.path)}</span>` : "") + (c.row.stage !== "In yard" ? `<span class="chip info">${esc(c.row.stage)}</span>` : "") + (c.row.cleared ? `<span class="chip good">Cleared to sell</span>` : "") + (asking(c) != null ? `<span class="chip info">Asking ${dollars(asking(c))}</span>` : "") + (c.yard_spot ? `<span class="chip">Spot ${esc(c.yard_spot)}</span>` : "");
   L.match = c => (!$("fPath").value || ($("fPath").value === "none" ? !c.row.path : c.row.path === $("fPath").value)) && (!$("fStage").value || ($("fStage").value === "cleared" ? c.row.cleared : c.row.stage === $("fStage").value));
-  L.stats = () => { const n = f => CARS.filter(f).length; return [
-    [CARS.length, "all cars", ""], [n(c => !c.row.path), "to decide", "fPath=none"], ...PATHS.map(p => [n(c => c.row.path === p), p.toLowerCase(), "fPath=" + encodeURIComponent(p)]),
+  L.stats = () => { const n = f => CARS.filter(c => c.sheet_match.yard_id && f(c)).length; return [ // counts match what a tap shows: sheet cars only
+    [n(() => true), "in the sheet", "fSheet=in"], [CARS.length, "all cars", "fSheet="], [n(c => !c.row.path), "to decide", "fPath=none"], ...PATHS.map(p => [n(c => c.row.path === p), p.toLowerCase(), "fPath=" + encodeURIComponent(p)]),
     [n(c => c.row.cleared), "cleared to sell", "fStage=cleared"], [n(c => c.need.around.length), "missing a side", "fPhoto=around"], [n(c => c.vin.check_digit !== "pass"), "VINs to read", "fVin=bad"]]; };
   const SHOT = [["Front", "front"], ["Back", "rear"], ["Left", "left"], ["Right", "right"], ["VIN", "vin"], ["Interior", "interior"], ["Dash", "airbag"], ["Engine", "engine"], ["Odo", "odometer"]];
   const types = v => Object.entries(TYPE).map(([k, t]) => `<option value="${k}"${k === v ? " selected" : ""}>${t}</option>`).join("");
@@ -440,7 +440,7 @@ window.LIVE = (() => {
       try {
         const {error} = await sb.from("cars").insert({id, data});
         if (error) throw error.code === "23505" ? new Error(`${id} is already used. Pick another unit number.`) : error;
-        const car = toCar(await getRow(id)); dirty = false; put(car); tab = "Photos"; open(car); toast(`${id} added. Now take its photos.`);
+        const car = toCar(await getRow(id)); dirty = false; if (!car.sheet_match.yard_id) $("fSheet").value = ""; put(car); tab = "Photos"; open(car); toast(`${id} added. Now take its photos.`);
       } catch (e) { btn.disabled = false; err.textContent = why(e); }
     };
   }

@@ -319,6 +319,7 @@ function open(c, push = true, k = 0) {
 }
 
 const F = ["q", "fMake", "fDmg", "fVin", "fSheet", "fPhoto", "fBatch", ...(window.LIVE ? LIVE.setup() : [])];
+const base = id => id === "fSheet" && window.LIVE ? "in" : ""; // the live page works on the cars in the sheet unless told otherwise
 function render() {
   const q = $("q").value.trim().toLowerCase(), mk = fMake.value, d = fDmg.value, s = fSheet.value, vf = fVin.value, b = fBatch.value, ph = fPhoto.value;
   list = CARS.filter(c => (!window.LIVE || LIVE.match(c)) && (!mk || c.decoded.make === mk) && (!b || c.batch === b)
@@ -330,13 +331,13 @@ function render() {
   list.sort(so === "make" ? (a, b) => ymm(a).replace(/^\d{4}(–\d{4}| or newer)? /, "").localeCompare(ymm(b).replace(/^\d{4}(–\d{4}| or newer)? /, ""))
     : so === "new" ? (a, b) => yr(b) - yr(a) : so === "old" ? (a, b) => (yr(a) || 9999) - (yr(b) || 9999)
     : so === "good" ? (a, b) => goodN(b) - goodN(a) : (a, b) => (ph ? !!b.need.around.length - !!a.need.around.length : 0) || key(a).localeCompare(key(b))); // photo lists: missing sides first
-  grid.innerHTML = list.length && window.LIVE?.table() || (list.length ? list.map(card).join("") + `<div class="foot">Unit numbers starting YD- are from the inventory sheet; NS- numbers are cars the photos found that the sheet doesn't list.</div>` : `<div class="empty">No cars match these filters.</div>`);
+  grid.innerHTML = list.length && window.LIVE?.table() || (list.length ? list.map(card).join("") + `<div class="foot">Unit numbers starting YD- are from the inventory sheet; NS- numbers are cars the photos found that the sheet doesn't list.</div>` : `<div class="empty">No cars match these filters.${window.LIVE && s === "in" ? " Only cars in the sheet are showing: pick “In sheet or not” to look through all of them." : ""}</div>`);
   window.LIVE && LIVE.after();
   $("count").textContent = `${list.length} of ${CARS.length} cars`;
-  const any = F.some(id => $(id).value);
+  const any = F.some(id => $(id).value !== base(id));
   $("reset").classList.toggle("show", any);
   F.slice(1).forEach(id => $(id).classList.toggle("set", !!$(id).value));
-  document.querySelectorAll(".stat").forEach(el => { const w = new URLSearchParams(el.dataset.f); el.classList.toggle("on", !!el.dataset.f && F.slice(1).every(id => $(id).value === (w.get(id) || ""))); });
+  document.querySelectorAll(".stat").forEach(el => { const w = new URLSearchParams(el.dataset.f); el.classList.toggle("on", !!el.dataset.f && F.slice(1).every(id => $(id).value === (w.get(id) ?? base(id)))); });
 }
 
 function load(cars) {
@@ -356,9 +357,9 @@ function load(cars) {
   render();
 }
 $("stats").onclick = e => { const el = e.target.closest(".stat"); if (!el) return;
-  F.forEach(id => $(id).value = ""); new URLSearchParams(el.dataset.f).forEach((v, id) => $(id).value = v); render(); };
+  F.forEach(id => $(id).value = base(id)); new URLSearchParams(el.dataset.f).forEach((v, id) => $(id).value = v); render(); };
 [...F, "fSort"].forEach(id => $(id).addEventListener("input", render));
-$("reset").onclick = () => { F.forEach(id => $(id).value = ""); render(); };
+$("reset").onclick = () => { F.forEach(id => $(id).value = base(id)); render(); };
 grid.addEventListener("click", e => { const el = e.target.closest(".card"); el && open(CARS.find(c => c.id === el.dataset.id)); });
 $("dlg").addEventListener("click", e => { if (e.target.id === "dlg") $("dlg").close(); });
 $("dlg").addEventListener("close", () => history.replaceState(null, "", location.pathname + location.search));
@@ -368,7 +369,7 @@ document.addEventListener("keydown", e => {
   else if (e.key === "j") $("nCar").click(); else if (e.key === "k") $("pCar").click();
 });
 function openHash() { const h = decodeURIComponent(location.hash.slice(1)), c = h && CARS.find(c => c.id === h); c && open(c, false); }
-if (window.LIVE) LIVE.start(); else { load(window.CARS || []); openHash(); }
+if (window.LIVE) { fSheet.value = base("fSheet"); LIVE.start(); } else { load(window.CARS || []); openHash(); }
 </script>
 </body>
 </html>
