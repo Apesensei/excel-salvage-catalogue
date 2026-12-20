@@ -207,7 +207,7 @@ window.LIVE = (() => {
   const other = (v, id) => CARS.find(x => x.id !== id && x.vin.v === v);
   function vinOk(v, id) { // asks before saving a VIN that looks wrong or is already on another car
     if (!v) return true;
-    if (other(v, id)) return confirm(`${other(v, id).id} (${ymm(other(v, id))}) already has this VIN. Use it here too?`);
+    if (other(v, id)) return confirm(`Another car (${ymm(other(v, id))}) already has this VIN. Use it here too?`);
     return vinCheck(v) === "pass" || confirm(`${v} doesn't pass the VIN check, so a character is probably misread or missing. Save it anyway?`);
   }
   function editBox(btn, c) {
@@ -268,7 +268,7 @@ window.LIVE = (() => {
         <div class="thumbs" id="thumbs">${ph.map((p, k) => `<button data-k="${k}" aria-label="${esc(TYPE[p.type] || p.type)}"><img loading="lazy" src="${img(p.file, "thumb")}" alt=""></button>`).join("")}</div>` : `<div class="nophoto">No photos yet${ed ? `<button type="button" class="ib pri" data-go="Photos">Add photos</button>` : ""}</div>`}
         <div class="summary">${chips(c)}</div>${box(c, "n", "wide note1")}</div>
       <div>${decide}${Object.entries(GROUPS).slice(0, ed ? 2 : 3).map(([g, names]) => { const h = boxes(names); return h && `<div class="box"><h3>${g}</h3><div class="fgrid">${h}</div>${g === "Vehicle" ? `<p class="hint">${esc(vinLine(c))}</p>${vinFix}` : ""}</div>`; }).join("")}
-        <div class="box"><h3>Records</h3><div class="kv">${[["In the inventory sheet", c.sheet_match.yard_id ? "Yes, " + c.sheet_match.yard_id : "No" + (c.sheet_match.maybe ? `, possibly ${c.sheet_match.maybe.join(" or ")}` : "")], ["Sell whole?", c.sell_whole], ["Specs from", c.spec.src ? `${c.spec.src} (${c.spec.conf})` : c.decoded.src], ["Last changed", new Date(r.updated_at).toLocaleString("en-CA", {dateStyle: "medium", timeStyle: "short"})]].filter(x => x[1]).map(([a, b]) => `<div><span>${a}</span>${esc(b)}</div>`).join("")}${c.gps ? `<div><span>Yard position</span><a href="https://maps.apple.com/?ll=${c.gps[0]},${c.gps[1]}&z=19" target="_blank" rel="noopener">Open in Maps</a></div>` : ""}</div></div>
+        <div class="box"><h3>Records</h3><div class="kv">${[["In the inventory sheet", c.sheet_match.yard_id ? "Yes" : "No"], ["Sell whole?", c.sell_whole], ["Specs from", c.spec.src ? `${c.spec.src} (${c.spec.conf})` : c.decoded.src], ["Last changed", new Date(r.updated_at).toLocaleString("en-CA", {dateStyle: "medium", timeStyle: "short"})]].filter(x => x[1]).map(([a, b]) => `<div><span>${a}</span>${esc(b)}</div>`).join("")}${c.gps ? `<div><span>Yard position</span><a href="https://maps.apple.com/?ll=${c.gps[0]},${c.gps[1]}&z=19" target="_blank" rel="noopener">Open in Maps</a></div>` : ""}</div></div>
         ${ed ? `<button type="button" class="ib del" id="lDrop">Remove this car</button>` : ""}</div></div>`;
     const photos = `${ed ? `<div class="box addbar"><div class="row"><button type="button" class="ib pri" id="lCam">Take photo</button><button type="button" class="ib" id="lPick">Choose photos</button><label>Label as <select id="lType">${types(shootType)}</select></label></div>
         ${c.need.all.length ? `<p class="hint">Still to take. Tap one to open the camera:</p><div class="summary" id="lNeed">${c.need.all.map(x => `<button type="button" class="chip${c.need.around.includes(x) ? " bad" : ""}" data-t="${SHOT.find(([s]) => x.startsWith(s))[1]}">${esc(x)}</button>`).join("")}</div>` : ""}</div>
@@ -287,7 +287,7 @@ window.LIVE = (() => {
       <div class="box"><h3>Jobs on this car</h3><ul class="jobs" id="lJobs">${c.ask.map(t => job(t)).join("") || "<li class='hint'>Nothing left to do.</li>"}${(c.ask_done || []).map(t => job(t, true)).join("")}</ul>${ed ? `<form class="row" id="lTaskF"><input id="lTask" placeholder="Add a job, like: check for a catalytic converter" aria-label="New job" autocomplete="off"><button class="ib pri">Add</button></form>` : ""}</div>`;
     const history = `<div class="box"><h3>What changed</h3><div id="lHist" class="hint">Loading…</div></div>`;
     return `<div class="dh"><button class="ib" id="pCar" aria-label="Previous car" ${i <= 0 ? "disabled" : ""}>&larr;</button>
-        <h2 id="dTitle">${esc(c.id)} · ${esc(ymm(c) || "New car")} <small>${esc(c.decoded.trim || "")}</small></h2>
+        <h2 id="dTitle">${esc(ymm(c) || "New car")} <small>${esc(c.decoded.trim || "")}</small></h2>
         <button class="ib" id="nCar" aria-label="Next car" ${i < 0 || i >= list.length - 1 ? "disabled" : ""}>&rarr;</button><button class="ib" id="dClose">Close</button></div>
       <div class="tabs" role="tablist">${tabs.map(t => `<button type="button" role="tab" aria-selected="${t === tab}" data-go="${t}">${t}${n[t] ? ` <em>${n[t]}</em>` : ""}</button>`).join("")}</div>
       <div class="db live">${sec("Overview", overview)}${sec("Photos", photos)}${sec("Damage", damage)}${sec("Parts", parts)}${sec("To do", jobs)}${ed ? sec("History", history) : ""}</div>`;
@@ -331,7 +331,7 @@ window.LIVE = (() => {
     $("lPath").onclick = e => { const b = e.target.closest("button"); if (b) quick(id, {path: b.textContent === c.row.path ? null : b.textContent}); };
     $("lStage").onchange = e => quick(id, {stage: e.target.value});
     $("lClear").onchange = e => quick(id, {cleared: e.target.checked});
-    $("lDrop").onclick = () => { if (confirm(`Remove ${id} from the catalogue?`)) save(id, () => ({removed_at: new Date().toISOString()}), true).then(() => { dlg.close(); load(CARS.filter(x => x.id !== id)); toast(`${id} removed`, "Undo", () => quick(id, {removed_at: null}, `${id} is back`)); }, e => toast(why(e))); };
+    $("lDrop").onclick = () => { if (confirm(`Remove this ${ymm(c) || "car"} from the catalogue?`)) save(id, () => ({removed_at: new Date().toISOString()}), true).then(() => { dlg.close(); load(CARS.filter(x => x.id !== id)); toast("Car removed", "Undo", () => quick(id, {removed_at: null}, "Car is back")); }, e => toast(why(e))); };
     if ($("lFill")) $("lFill").onclick = async e => {
       e.target.disabled = true;
       try {
@@ -411,12 +411,11 @@ window.LIVE = (() => {
   // ---- add a car
   const FIRST = ["VIN", "Year", "Make", "Model", "Trim", "Colour", "Plate", "Yard spot"];
   function addCar() {
-    const dlg = $("dlg"), nextId = "NS-" + (Math.max(106, ...CARS.map(x => +(x.id.match(/^NS-(\d+)$/) || [])[1] || 0)) + 1);
+    const dlg = $("dlg"), nextId = () => "NS-" + (Math.max(106, ...CARS.map(x => +(x.id.match(/^NS-(\d+)$/) || [])[1] || 0)) + 1); // hidden key: links photos, prices and history
     dlg.innerHTML = `<div class="dh"><h2 id="dTitle">Add a car</h2><button class="ib" id="dClose">Cancel</button></div>
       <form class="db live" id="lForm"><div class="box"><div class="form">
-        <label>Unit number<input name="id" required value="${nextId}" pattern="[A-Za-z0-9][A-Za-z0-9\\-]{0,19}" title="Letters, numbers and dashes" autocapitalize="characters" autocomplete="off"></label>
         ${FIRST.map(l => `<label>${l}<input name="${F_AT[l]}" autocomplete="off"${l === "VIN" ? ' autocapitalize="characters" spellcheck="false"' : ""}></label>`).join("")}</div>
-        <p class="hint" id="lVin">Type the VIN and the year, make, model and engine fill themselves in. Use the YD- number if the car is in the inventory sheet. Everything else can be added after.</p></div>
+        <p class="hint" id="lVin">Type the VIN and the year, make, model and engine fill themselves in. Everything else can be added after.</p></div>
         <div class="savebar"><button class="ib pri">Save and add photos</button><p class="err" id="lErr" role="alert"></p></div></form>`;
     if (!dlg.open) dlg.showModal();
     const form = $("lForm"), vin = form.elements[F_AT.VIN], err = $("lErr"); let got = {}, asked; dirty = false;
@@ -424,14 +423,14 @@ window.LIVE = (() => {
     vin.oninput = async () => {
       const v = cleanVin(vin.value); if (v.length !== 17 || v === asked) return; asked = v;
       if (vinCheck(v) !== "pass") return $("lVin").textContent = "That VIN doesn't pass the check. Look again at 8/B, 5/S, 0/D and 1/I.";
-      if (other(v)) return $("lVin").textContent = `Careful: ${other(v).id} (${ymm(other(v))}) already has this VIN.`;
+      if (other(v)) return $("lVin").textContent = `Careful: another car (${ymm(other(v))}) already has this VIN.`;
       $("lVin").textContent = "Looking up the VIN…";
       try { const r = await lookup(v); if (asked !== v || !form.isConnected) return; got = r; for (const l of FIRST) if (got[l] && !form.elements[F_AT[l]].value) form.elements[F_AT[l]].value = got[l]; $("lVin").textContent = `VIN passes: ${[got.Year, got.Make, got.Model, got.Engine].filter(Boolean).join(" ")}`; }
       catch { asked = ""; $("lVin").textContent = "VIN passes, but the lookup didn't answer. Fill in the rest by hand."; }
     };
     form.onsubmit = async e => {
       e.preventDefault();
-      const now = Object.fromEntries(new FormData(form)), btn = form.querySelector(".savebar button"), id = now.id.trim().toUpperCase(), v = cleanVin(now[F_AT.VIN]);
+      const now = Object.fromEntries(new FormData(form)), btn = form.querySelector(".savebar button"), id = nextId(), v = cleanVin(now[F_AT.VIN]);
       if (!vinOk(v, id)) return;
       const data = blankCar(id);
       if (v === asked) ["Engine", "Transmission", "Drive", "Body"].forEach(l => got[l] && FIELDS[F_AT[l].slice(1)][2](data, got[l])); // details the VIN gave that the short form doesn't show
@@ -439,22 +438,22 @@ window.LIVE = (() => {
       btn.disabled = true; err.textContent = "";
       try {
         const {error} = await sb.from("cars").insert({id, data});
-        if (error) throw error.code === "23505" ? new Error(`${id} is already used. Pick another unit number.`) : error;
-        const car = toCar(await getRow(id)); dirty = false; if (!car.sheet_match.yard_id) $("fSheet").value = ""; put(car); tab = "Photos"; open(car); toast(`${id} added. Now take its photos.`);
+        if (error) throw error.code === "23505" ? new Error("Someone added a car at the same moment. Press save again.") : error;
+        const car = toCar(await getRow(id)); dirty = false; if (!car.sheet_match.yard_id) $("fSheet").value = ""; put(car); tab = "Photos"; open(car); toast("Car added. Now take its photos.");
       } catch (e) { btn.disabled = false; err.textContent = why(e); }
     };
   }
   const leave = () => !dirty || confirm("Leave without saving this car?") ? (dirty = false, true) : false;
 
   // ---- table view and changing many cars at once
-  const SORTS = {"Unit": c => c.id.replace(/\d+/, n => n.padStart(5, "0")), "Vehicle": c => [c.decoded.make, model(c)].join(" ").toLowerCase(), "Path": c => c.row.path || "~", "Stage": c => STAGES.indexOf(c.row.stage), "Spot": c => c.yard_spot || "~", "Asking": c => -(asking(c) ?? -1), "Good parts": c => -goodN(c), "To shoot": c => -c.need.all.length, "Changed": c => -new Date(c.row.updated_at)};
+  const SORTS = {"Vehicle": c => [c.decoded.make, model(c)].join(" ").toLowerCase(), "Path": c => c.row.path || "~", "Stage": c => STAGES.indexOf(c.row.stage), "Spot": c => c.yard_spot || "~", "Asking": c => -(asking(c) ?? -1), "Good parts": c => -goodN(c), "To shoot": c => -c.need.all.length, "Changed": c => -new Date(c.row.updated_at)};
   L.table = () => {
     if (view !== "table") return "";
     if (sortBy) { const k = SORTS[sortBy.col]; list.sort((a, b) => { const x = k(a), y = k(b); return (x < y ? -1 : x > y ? 1 : 0) * sortBy.dir; }); }
     const pick = (cls, o, v, none) => L.editor ? `<select class="${cls}" aria-label="${cls === "tPath" ? "Path" : "Stage"}">${none ? `<option value="">Not decided</option>` : ""}${opts(o, v)}</select>` : esc(v || "Not decided");
     const heads = Object.keys(SORTS).filter(h => h !== "Asking" || money);
-    return `<div class="twrap"><table class="inv"><thead><tr><th></th>${heads.map(h => `<th aria-sort="${sortBy?.col === h ? (sortBy.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-sort="${h}">${h}</button></th>`).join("")}</tr></thead><tbody>${list.map(c => `<tr data-id="${esc(c.id)}"><td class="tp">${hero(c) ? `<img loading="lazy" src="${img(hero(c), "thumb")}" alt="">` : ""}</td><td><button type="button" class="tid">${esc(c.id)}</button></td>
-      <td><b>${esc(ymm(c))}</b><small>${esc([c.colour, c.plate, c.vin.v].filter(Boolean).join(" · "))}</small></td><td>${pick("tPath", PATHS, c.row.path, true)}</td><td>${pick("tStage", STAGES, c.row.stage)}</td><td>${esc(c.yard_spot)}</td>${money ? `<td>${asking(c) != null ? dollars(asking(c)) : ""}</td>` : ""}<td>${goodN(c)} of ${c.parts.length}</td><td>${c.need.all.length || "Done"}</td><td>${esc(new Date(c.row.updated_at).toLocaleDateString("en-CA", {month: "short", day: "numeric"}))}</td></tr>`).join("")}</tbody></table></div>`;
+    return `<div class="twrap"><table class="inv"><thead><tr><th></th>${heads.map(h => `<th aria-sort="${sortBy?.col === h ? (sortBy.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-sort="${h}">${h}</button></th>`).join("")}</tr></thead><tbody>${list.map(c => `<tr data-id="${esc(c.id)}"><td class="tp">${hero(c) ? `<img loading="lazy" src="${img(hero(c), "thumb")}" alt="">` : ""}</td>
+      <td><button type="button" class="tid">${esc(ymm(c))}</button><small>${esc([c.colour, c.plate, c.vin.v].filter(Boolean).join(" · "))}</small></td><td>${pick("tPath", PATHS, c.row.path, true)}</td><td>${pick("tStage", STAGES, c.row.stage)}</td><td>${esc(c.yard_spot)}</td>${money ? `<td>${asking(c) != null ? dollars(asking(c)) : ""}</td>` : ""}<td>${goodN(c)} of ${c.parts.length}</td><td>${c.need.all.length || "Done"}</td><td>${esc(new Date(c.row.updated_at).toLocaleDateString("en-CA", {month: "short", day: "numeric"}))}</td></tr>`).join("")}</tbody></table></div>`;
   };
   L.after = () => {
     grid.classList.toggle("picking", !!picked);
@@ -475,7 +474,7 @@ window.LIVE = (() => {
   // ---- export
   function saveFile(name, text, type) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
   const cell = v => { v = String(v ?? ""); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; }; // ' stops a spreadsheet running text as a formula
-  const COLS = () => [["Unit", c => c.id], ["Path", c => c.row.path], ["Stage", c => c.row.stage], ["Cleared to sell", c => c.row.cleared ? "Yes" : "No"], ["In sheet", c => c.sheet_match.yard_id ? "Yes" : "No"],
+  const COLS = () => [["Path", c => c.row.path], ["Stage", c => c.row.stage], ["Cleared to sell", c => c.row.cleared ? "Yes" : "No"], ["In sheet", c => c.sheet_match.yard_id ? "Yes" : "No"],
     ...FIELDS.map(([l, get]) => [l, get]), ["VIN check", c => c.vin.check_digit], ["Sell whole?", c => c.sell_whole], ["Parts likely good", goodN], ["Photos", c => c.photos.length], ["Photos still to take", c => c.need.all.join("; ")], ["Jobs", c => c.ask.join("; ")], ["Notes", c => c.row.notes],
     ...(money ? MONEY.map(([l, col]) => [l, c => money.get(c.id)?.[col]]) : []), ["Last changed", c => c.row.updated_at]];
   L.csv = cars => { const cols = COLS(); return "\uFEFF" + [cols.map(([h]) => cell(h)).join(","), ...cars.map(c => cols.map(([, f]) => cell(f(c))).join(","))].join("\r\n"); };
@@ -556,7 +555,7 @@ window.LIVE = (() => {
       if (picked) { e.stopImmediatePropagation(); picked.delete(el.dataset.id) || picked.add(el.dataset.id); L.after(); }
       else if (el.tagName === "TR") open(CARS.find(c => c.id === el.dataset.id));
     }, true);
-    grid.addEventListener("change", e => { const id = e.target.closest("[data-id]")?.dataset.id; if (id) quick(id, e.target.className === "tPath" ? {path: e.target.value || null} : {stage: e.target.value}, `${id} saved`).then(render); });
+    grid.addEventListener("change", e => { const id = e.target.closest("[data-id]")?.dataset.id; if (id) quick(id, e.target.className === "tPath" ? {path: e.target.value || null} : {stage: e.target.value}, "Saved").then(render); });
     grid.innerHTML = `<div class="empty">Loading cars…</div>`;
     try {
       const {data: {session}} = await sb.auth.getSession();

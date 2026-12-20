@@ -51,7 +51,6 @@ main{padding-top:18px;padding-bottom:70px;display:grid;grid-template-columns:rep
 .card:focus-visible{outline:2px solid var(--info);outline-offset:2px}
 .ph{aspect-ratio:4/3;background:var(--na-bg);position:relative;overflow:hidden}
 .ph img{width:100%;height:100%;object-fit:cover;display:block}
-.ph .id{position:absolute;left:10px;top:10px;background:rgba(15,15,18,.78);color:#fff;font-size:12.5px;padding:4px 9px;border-radius:7px;font-weight:700;letter-spacing:.02em}
 .ph .ns{position:absolute;right:10px;top:10px;background:#fff;color:var(--warn);font-size:11.5px;padding:4px 8px;border-radius:7px;font-weight:600}
 .ph .n{position:absolute;right:10px;bottom:10px;background:rgba(15,15,18,.6);color:#fff;font-size:11.5px;padding:3px 8px;border-radius:7px}
 .cb{padding:12px 14px 14px;display:grid;grid-template-columns:1fr 54px;gap:2px 12px;flex:1}
@@ -144,14 +143,14 @@ ul.ask li{margin:3px 0}
 </header>
 <div class="bar"><div class="wrap">
   <label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <input type="search" id="q" placeholder="Search VIN, make, model, plate, unit, engine code" aria-label="Search" autocomplete="off"></label>
+    <input type="search" id="q" placeholder="Search VIN, make, model, plate, engine code" aria-label="Search" autocomplete="off"></label>
   <div class="fl"><select id="fMake" aria-label="Make"></select>
   <select id="fDmg" aria-label="Damage"><option value="">Any condition</option><option value="none">No visible damage</option><option value="dmg">Damaged</option><option value="bags">Airbags deployed</option><option value="whole">Sell-whole candidates</option></select>
   <select id="fVin" aria-label="VIN"><option value="">Any VIN</option><option value="ok">VIN confirmed</option><option value="bad">VIN missing or partly read</option></select>
   <select id="fSheet" aria-label="In sheet"><option value="">In sheet or not</option><option value="in">In the sheet</option><option value="out">Not in the sheet</option></select>
   <select id="fPhoto" aria-label="Photos needed"><option value="">Any photos</option><option value="any">Needs photos</option><option value="around">Not shot all around</option><option value="VIN">Needs VIN photo</option><option value="Interior">Needs interior or airbags</option><option value="Engine">Needs engine bay</option><option value="Odometer">Needs odometer</option></select>
   <select id="fBatch" aria-label="Photo batch"><option value="">All batches</option><option value="b1">Batch 1</option><option value="b2">Batch 2</option><option value="b3">Batch 3</option></select>
-  <select id="fSort" aria-label="Sort"><option value="id">Sort: unit</option><option value="make">Sort: make</option><option value="new">Sort: newest</option><option value="old">Sort: oldest</option><option value="good">Sort: most good parts</option></select>
+  <select id="fSort" aria-label="Sort"><option value="id">Sort: default</option><option value="make">Sort: make</option><option value="new">Sort: newest</option><option value="old">Sort: oldest</option><option value="good">Sort: most good parts</option></select>
   <button class="reset" id="reset">Clear filters</button>
   <span class="count" id="count"></span></div>
 </div></div>
@@ -233,8 +232,8 @@ function chips(c) {
 
 function card(c) {
   const h = hero(c);
-  return `<button class="card" data-id="${esc(c.id)}" aria-label="${esc(c.id + " " + ymm(c))}">
-    <div class="ph">${h ? `<img loading="lazy" decoding="async" src="${img(h, "thumb")}" alt="">` : ""}<span class="id">${esc(c.id)}</span>${c.sheet_match.yard_id ? "" : '<span class="ns">Not in sheet</span>'}<span class="n">${c.photos.length} photo${c.photos.length === 1 ? "" : "s"}</span></div>
+  return `<button class="card" data-id="${esc(c.id)}" aria-label="${esc(ymm(c))}">
+    <div class="ph">${h ? `<img loading="lazy" decoding="async" src="${img(h, "thumb")}" alt="">` : ""}${c.sheet_match.yard_id ? "" : '<span class="ns">Not in sheet</span>'}<span class="n">${c.photos.length} photo${c.photos.length === 1 ? "" : "s"}</span></div>
     <div class="cb">
       <div class="ymm">${esc(ymm(c))}</div>
       <div class="sub">${esc([c.decoded.trim, specLine(c), c.decoded.drive].filter(Boolean).join(" · ")) || "&nbsp;"}</div>
@@ -256,7 +255,7 @@ function detail(c) {
     + (c.extra_damage || []).map(x => `<tr><td>${esc(x.part)}</td><td><span class="st bad">${esc(x.grade)}</span> <span class="pnote">· ${esc(x.note)}</span></td></tr>`).join("");
   const parts = STATUS.map(([s, cls, st]) => { const ps = c.parts.filter(p => p.status === s); return ps.length ? `<details class="parts"${s === "Likely good" ? " open" : ""}><summary><i class="${cls}"></i>${s} <em>${ps.length}</em></summary><table>${ps.map(p => `<tr><td>${esc(p.part)}</td><td class="pnote">${esc(p.why)}</td></tr>`).join("")}</table></details>` : ""; }).join("");
   const kv = [["Year", c.decoded.year_why && `${c.decoded.year || c.decoded.year_est} · ${c.decoded.year_why}`], ["VIN", c.vin.v || "not read", "mono"], ["VIN check", c.vin.check_digit === "pass" ? "check digit passes" : c.vin.check_digit], ["VIN read from", c.vin.src], ["Door sticker", c.vin.jamb_match],
-    ["In the sheet", c.sheet_match.yard_id ? `Yes, ${c.sheet_match.yard_id} (${sheetBasis(c.sheet_match.basis)})` : "No" + (c.sheet_match.maybe ? `, possibly ${c.sheet_match.maybe.join(" or ")} (same model and colour, confirm by VIN)` : "")],
+    ["In the sheet", c.sheet_match.yard_id ? `Yes (${sheetBasis(c.sheet_match.basis)})` : "No"],
     ["Engine", [c.decoded.engine, c.spec.engine_code && "code " + c.spec.engine_code].filter(Boolean).join(" · ")],
     ["Transmission", [c.spec.transmission || c.decoded.transmission, c.spec.transmission_code && "code " + c.spec.transmission_code].filter(Boolean).join(" · ")],
     ["Drive", c.decoded.drive], ["Body", c.decoded.body], ["Spec source", c.spec.src ? `${c.spec.src} (${c.spec.conf})` : c.decoded.src],
@@ -270,7 +269,7 @@ function detail(c) {
   const i = list.indexOf(c);
   return `<div class="dh">
       <button class="ib" id="pCar" aria-label="Previous car" ${i <= 0 ? "disabled" : ""}>&larr;</button>
-      <h2 id="dTitle">${esc(c.id)} · ${esc(ymm(c))} <small>${esc(c.decoded.trim || "")}</small></h2>
+      <h2 id="dTitle">${esc(ymm(c))} <small>${esc(c.decoded.trim || "")}</small></h2>
       <button class="ib" id="nCar" aria-label="Next car" ${i < 0 || i >= list.length - 1 ? "disabled" : ""}>&rarr;</button>
       <button class="ib" id="dClose">Close</button></div>
     <div class="db">
@@ -326,12 +325,12 @@ function render() {
     && (!d || (d === "none" && !damaged(c)) || (d === "dmg" && c.damage.primary && damaged(c)) || (d === "bags" && c.airbags.v === "Deployed") || (d === "whole" && whole(c)))
     && (!s || (s === "in") === !!c.sheet_match.yard_id) && (!vf || (vf === "ok") === (c.vin.check_digit === "pass"))
     && (!ph || (ph === "any" ? c.need.all.length : ph === "around" ? c.need.around.length : c.need.all.some(x => x.startsWith(ph) || (ph === "Interior" && x.startsWith("Dash")))))
-    && (!q || [c.id, c.vin.v, ymm(c), c.decoded.model, c.decoded.trim, c.plate, c.colour, c.spec.engine_code, c.spec.transmission_code, c.sheet_match.yard_id, c.yard_spot].join(" ").toLowerCase().includes(q)));
+    && (!q || [c.vin.v, ymm(c), c.decoded.model, c.decoded.trim, c.plate, c.colour, c.spec.engine_code, c.spec.transmission_code, c.yard_spot].join(" ").toLowerCase().includes(q)));
   const so = fSort.value, key = c => c.id.replace(/\d+/, n => n.padStart(4, "0"));
   list.sort(so === "make" ? (a, b) => ymm(a).replace(/^\d{4}(–\d{4}| or newer)? /, "").localeCompare(ymm(b).replace(/^\d{4}(–\d{4}| or newer)? /, ""))
     : so === "new" ? (a, b) => yr(b) - yr(a) : so === "old" ? (a, b) => (yr(a) || 9999) - (yr(b) || 9999)
     : so === "good" ? (a, b) => goodN(b) - goodN(a) : (a, b) => (ph ? !!b.need.around.length - !!a.need.around.length : 0) || key(a).localeCompare(key(b))); // photo lists: missing sides first
-  grid.innerHTML = list.length && window.LIVE?.table() || (list.length ? list.map(card).join("") + `<div class="foot">Unit numbers starting YD- are from the inventory sheet; NS- numbers are cars the photos found that the sheet doesn't list.</div>` : `<div class="empty">No cars match these filters.${window.LIVE && s === "in" ? " Only cars in the sheet are showing: pick “In sheet or not” to look through all of them." : ""}</div>`);
+  grid.innerHTML = list.length && window.LIVE?.table() || (list.length ? list.map(card).join("") : `<div class="empty">No cars match these filters.${window.LIVE && s === "in" ? " Only cars in the sheet are showing: pick “In sheet or not” to look through all of them." : ""}</div>`);
   window.LIVE && LIVE.after();
   $("count").textContent = `${list.length} of ${CARS.length} cars`;
   const any = F.some(id => $(id).value !== base(id));
