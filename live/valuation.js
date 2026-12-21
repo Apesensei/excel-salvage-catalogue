@@ -506,23 +506,28 @@ window.VAL = (() => {
       head.id = "valHead";
       document.getElementById("stats")?.insertAdjacentElement("afterend", head);
     }
+    const isMob = window.innerWidth <= 700;
+    const econSummary = `Assumptions: ${Math.round(ECON.sellThrough*100)}% sell · $${ECON.laborRate}/h · $${ECON.scrapPerTonne}/t · +${CAD(ECON.flipHurdle)} flip`;
     head.innerHTML = `
       <div class="val-kpis">
-        <button type="button" class="val-kpi acc ${verdictFilter==="all" && tierFilter==="all"?"on":""}" data-vtf="all"><b>${CAD(totalBase)}</b><span>Verified Salvage Baseline (${evals.length} Owned)</span><small>Live Car-Part net / scrap (${CAD(totalScrap)} floor)</small></button>
-        <button type="button" class="val-kpi ${verdictFilter==="flip"?"on":""}" data-vtf="flip"><b>+${CAD(totalFlipUp)}</b><span>Conditional Flip Upside (${flipCnt} Cars)</span><small>Only if tested clean &amp; clear lien (≥+${CAD(ECON.flipHurdle)})</small></button>
-        <button type="button" class="val-kpi ${verdictFilter==="dismantle"?"on":""}" data-vtf="dismantle"><b>${dismCnt} <small style="display:inline;color:var(--mute)">cars</small></b><span>Recommended Dismantle</span><small>High-margin live Car-Part assemblies</small></button>
-        <button type="button" class="val-kpi ${verdictFilter==="crush"?"on":""}" data-vtf="crush"><b>${crushCnt} <small style="display:inline;color:var(--mute)">cars</small></b><span>Recommended Crush</span><small>Flooded NS supply — save bay hours</small></button>
-        <button type="button" class="val-kpi ${tierFilter==="dup"?"on":""}" data-vtier="dup"><b>${totalBench} Live</b><span>Car-Part.com Canada Comps</span><small>${families.size} families · ${dupCnt} duplicate yard cars</small></button>
+        <button type="button" class="val-kpi acc ${verdictFilter==="all" && tierFilter==="all"?"on":""}" data-vtf="all"><b>${CAD(totalBase)}</b><span>Verified Salvage (${evals.length})</span><small>${CAD(totalScrap)} scrap floor</small></button>
+        <button type="button" class="val-kpi ${verdictFilter==="flip"?"on":""}" data-vtf="flip"><b>+${CAD(totalFlipUp)}</b><span>Flip Upside (${flipCnt})</span><small>If clean ≥+${CAD(ECON.flipHurdle)}</small></button>
+        <button type="button" class="val-kpi ${verdictFilter==="dismantle"?"on":""}" data-vtf="dismantle"><b>${dismCnt} <small style="display:inline;color:var(--mute)">cars</small></b><span>Dismantle</span><small>Live Car-Part comps</small></button>
+        <button type="button" class="val-kpi ${verdictFilter==="crush"?"on":""}" data-vtf="crush"><b>${crushCnt} <small style="display:inline;color:var(--mute)">cars</small></b><span>Crush Floor</span><small>Save bay hours</small></button>
+        <button type="button" class="val-kpi ${tierFilter==="dup"?"on":""}" data-vtier="dup"><b>${totalBench} Live</b><span>Car-Part Comps</span><small>${families.size} families · ${dupCnt} dups</small></button>
       </div>
-      <div class="val-econ" style="margin-top:10px">
-        <span class="val-et">Halifax Live Assumptions</span>
-        <label>Sell-Through <input id="vTopSell" type="range" min="35" max="85" step="5" value="${Math.round(ECON.sellThrough*100)}"> <b>${Math.round(ECON.sellThrough*100)}%</b></label>
-        <label>Labor <input id="vTopLab" type="range" min="0" max="85" step="5" value="${ECON.laborRate}"> <b>$${ECON.laborRate}/hr</b></label>
-        <label>Scrap <input id="vTopScr" type="range" min="160" max="320" step="10" value="${ECON.scrapPerTonne}"> <b>$${ECON.scrapPerTonne}/t</b></label>
-        <label>Flip Hurdle <input id="vTopHurd" type="range" min="1000" max="5000" step="500" value="${ECON.flipHurdle}"> <b>+${CAD(ECON.flipHurdle)}</b></label>
-        <button type="button" class="ib" id="vTopReset" style="height:30px;font-size:12px;padding:0 10px">Reset</button>
-        <span style="margin-left:auto;font-size:12px;color:var(--mute)">Halifax, NS (B3K 1A1) · Editor Only</span>
-      </div>
+      <details class="val-econ-wrap" ${isMob ? "" : "open"}>
+        <summary class="val-econ-sum"><span>${econSummary}</span><em>Adjust ▾</em></summary>
+        <div class="val-econ">
+          <span class="val-et">Halifax Live Assumptions</span>
+          <label>Sell-Through <input id="vTopSell" type="range" min="35" max="85" step="5" value="${Math.round(ECON.sellThrough*100)}"> <b>${Math.round(ECON.sellThrough*100)}%</b></label>
+          <label>Labor <input id="vTopLab" type="range" min="0" max="85" step="5" value="${ECON.laborRate}"> <b>$${ECON.laborRate}/hr</b></label>
+          <label>Scrap <input id="vTopScr" type="range" min="160" max="320" step="10" value="${ECON.scrapPerTonne}"> <b>$${ECON.scrapPerTonne}/t</b></label>
+          <label>Flip Hurdle <input id="vTopHurd" type="range" min="1000" max="5000" step="500" value="${ECON.flipHurdle}"> <b>+${CAD(ECON.flipHurdle)}</b></label>
+          <button type="button" class="ib" id="vTopReset" style="height:30px;font-size:12px;padding:0 10px">Reset</button>
+          <span class="val-efx">Halifax, NS (B3K 1A1) · Editor Only</span>
+        </div>
+      </details>
     `;
     head.querySelectorAll("[data-vtf]").forEach(b => b.onclick = () => {
       verdictFilter = b.dataset.vtf;
@@ -601,16 +606,21 @@ window.VAL = (() => {
       ["rust", "NS Rust & MVI", [["unchecked", "Unchecked"], ["clean", "Solid Rockers (-$400)"], ["needs_work", "Needs Work (+$1.2k)"], ["rotted", "Rotted Out (Kills Flip)"]]],
     ];
 
+    const isMob = window.innerWidth <= 700;
+    const econTxt = `Assumptions: ${Math.round(ECON.sellThrough*100)}% · $${ECON.laborRate}/h · $${ECON.scrapPerTonne}/t · +${CAD(ECON.flipHurdle)} flip`;
     return `
-      <div class="val-econ">
-        <span class="val-et">Halifax Assumptions</span>
-        <label>Sell-Through <input id="vSlSell" type="range" min="35" max="85" step="5" value="${Math.round(ECON.sellThrough*100)}"> <b>${Math.round(ECON.sellThrough*100)}%</b></label>
-        <label>Labor <input id="vSlLab" type="range" min="0" max="85" step="5" value="${ECON.laborRate}"> <b>$${ECON.laborRate}/hr</b></label>
-        <label>Scrap <input id="vSlScr" type="range" min="160" max="320" step="10" value="${ECON.scrapPerTonne}"> <b>$${ECON.scrapPerTonne}/t</b></label>
-        <label>Flip Hurdle <input id="vSlHurd" type="range" min="1000" max="5000" step="500" value="${ECON.flipHurdle}"> <b>+${CAD(ECON.flipHurdle)}</b></label>
-      </div>
+      <details class="val-econ-wrap" ${isMob ? "" : "open"}>
+        <summary class="val-econ-sum"><span>${econTxt}</span><em>Adjust ▾</em></summary>
+        <div class="val-econ">
+          <span class="val-et">Halifax Assumptions</span>
+          <label>Sell-Through <input id="vSlSell" type="range" min="35" max="85" step="5" value="${Math.round(ECON.sellThrough*100)}"> <b>${Math.round(ECON.sellThrough*100)}%</b></label>
+          <label>Labor <input id="vSlLab" type="range" min="0" max="85" step="5" value="${ECON.laborRate}"> <b>$${ECON.laborRate}/hr</b></label>
+          <label>Scrap <input id="vSlScr" type="range" min="160" max="320" step="10" value="${ECON.scrapPerTonne}"> <b>$${ECON.scrapPerTonne}/t</b></label>
+          <label>Flip Hurdle <input id="vSlHurd" type="range" min="1000" max="5000" step="500" value="${ECON.flipHurdle}"> <b>+${CAD(ECON.flipHurdle)}</b></label>
+        </div>
+      </details>
 
-      <div class="split">
+      <div class="split val-msplit">
         <div>
           <div class="box val-gbox">
             <h3>Decision Gauge <small>Preliminary · Verify on lot</small></h3>
@@ -618,15 +628,22 @@ window.VAL = (() => {
             <div><span class="val-vbadge ${e.verdict}">${esc(e.verdictLabel)}</span></div>
             <div class="val-big">${CAD(e.bestCash)} <small>CAD est. net</small></div>
             <p class="val-sub">${esc(e.verdictReason)}</p>
-            <button type="button" class="ib pri" id="vApplyPath" style="margin-top:6px">Apply “${esc(e.recLivePath)}” to Car Path</button>
-
-            <div class="val-sim">
-              <div class="val-simt">Yard Diagnostic Simulator (Saves to Supabase for your partner)</div>
-              ${simCtrls.map(([k, lbl, opts]) => `
-                <div class="val-simg"><span>${lbl}</span>
-                  <div class="seg">${opts.map(([v, t]) => `<button type="button" data-vsim="${k}" data-vval="${v}" aria-pressed="${e.sim[k] === v}">${t}</button>`).join("")}</div>
-                </div>`).join("")}
+            <div class="val-m3row">
+              <div class="${e.verdict==="crush"?"on":""}"><span>Scrap</span><b>${CAD(e.scrapWhole)}</b></div>
+              <div class="${e.verdict==="dismantle"?"on":""}"><span>Part-Out</span><b style="color:var(--good)">${CAD(e.netDismantle)}</b></div>
+              <div class="${flipWins?"on flip":""}"><span>Flip Net</span><b style="color:${e.flipViable?"var(--info)":"var(--faint)"}">${e.flipViable ? CAD(e.flipNetMid) : "N/A"}</b></div>
             </div>
+            <button type="button" class="ib pri val-applybtn" id="vApplyPath" style="margin-top:8px">Apply “${esc(e.recLivePath)}” to Car Path</button>
+
+            <details class="val-sim" ${isMob ? "" : "open"}>
+              <summary class="val-simt"><span>Yard Diagnostic Simulator (Saves live)</span><em>Toggle ▾</em></summary>
+              <div class="val-simbody">
+                ${simCtrls.map(([k, lbl, opts]) => `
+                  <div class="val-simg"><span>${lbl}</span>
+                    <div class="seg">${opts.map(([v, t]) => `<button type="button" data-vsim="${k}" data-vval="${v}" aria-pressed="${e.sim[k] === v}">${t}</button>`).join("")}</div>
+                  </div>`).join("")}
+              </div>
+            </details>
           </div>
 
           <div class="box">
@@ -693,9 +710,12 @@ window.VAL = (() => {
             const b = item.b, ad = buildAd(c, item), isOpen = openAds.has(b.id);
             const scarce = (b.cp_listings_canada || 0) <= 25 ? `<em class="val-sc">SCARCE: ${b.cp_listings_canada} IN CA</em>` : `<em class="val-cnt">${b.cp_listings_canada} in CA</em>`;
             return `<div class="val-pcard ${item.selected ? "" : "off"}">
-              <input type="checkbox" data-vpchk="${esc(b.part_key)}" ${item.selected ? "checked" : ""} aria-label="Include ${esc(b.part_name)}">
-              <div>
-                <div class="val-pname">${esc(b.part_name)}</div>
+              <input type="checkbox" class="val-pchk" data-vpchk="${esc(b.part_key)}" ${item.selected ? "checked" : ""} aria-label="Include ${esc(b.part_name)}">
+              <div class="val-pinfo">
+                <div class="val-phead-m">
+                  <div class="val-pname">${esc(b.part_name)}</div>
+                  <div class="val-ptgt-m">${CAD(item.mid)}</div>
+                </div>
                 <div class="summary" style="margin-top:4px">
                   <span class="chip path">${PULL_LABEL[b.pull_priority] || b.pull_priority}</span>
                   <span class="chip good">Live Car-Part</span>
@@ -708,7 +728,7 @@ window.VAL = (() => {
                   <span class="mono" style="font-size:11.5px;color:var(--mute)">OEM: ${esc(ad.oem)}</span>
                 </div>
               </div>
-              <div>${barHTML(Number(b.cp_low_cad||0), Number(b.cp_median_cad||0), Number(b.cp_high_cad||0), Number(b.cp_ns_local_pin_cad||0), `<b>NS Local:</b> ${esc(b.cp_ns_local_note || "")}`, scarce)}</div>
+              <div class="val-pbar-col">${barHTML(Number(b.cp_low_cad||0), Number(b.cp_median_cad||0), Number(b.cp_high_cad||0), Number(b.cp_ns_local_pin_cad||0), `<b>NS Local:</b> ${esc(b.cp_ns_local_note || "")}`, scarce)}</div>
               <div class="val-ptgt"><b>${CAD(item.mid)}</b><span>${CAD(item.lo)} – ${CAD(item.hi)}</span><em>${esc(b.demand_est)} demand</em></div>
               ${isOpen ? `<div class="val-drawer">
                 <div class="val-dtop">
@@ -751,11 +771,11 @@ window.VAL = (() => {
         <div class="val-ictwrap"><table class="val-ict">
           <thead><tr><th>Assembly</th><th>OEM # / Tag</th><th>Fits (Real Buyer Market)</th><th>Interchange / Watchout</th><th style="text-align:right">Est. CAD</th></tr></thead>
           <tbody>${rows.map(item => `<tr>
-            <td style="font-weight:700">${esc(item.b.part_name.split("(")[0].trim())}</td>
-            <td><span class="val-ictag">${esc(item.b.oem_part_number || "Verify #")}</span></td>
-            <td><div class="val-icm">${(item.b.fits_models || []).map((m, idx) => `<span class="${item.b.cross_model && idx > 0 ? "cross" : ""}">${esc(m)}</span>`).join("")}</div></td>
-            <td style="color:var(--mute);font-size:12.5px">${esc(item.b.cp_interchange_selected || item.b.fitment_watchout || "Verify stamped OEM # on pull.")}</td>
-            <td style="text-align:right;font-weight:750;white-space:nowrap">${CAD(item.mid)}</td>
+            <td class="val-ic-title" data-lbl="Assembly"><span>${esc(item.b.part_name.split("(")[0].trim())}</span><b class="val-ic-mprice">${CAD(item.mid)}</b></td>
+            <td data-lbl="OEM #"><span class="val-ictag">${esc(item.b.oem_part_number || "Verify #")}</span></td>
+            <td data-lbl="Fits"><div class="val-icm">${(item.b.fits_models || []).map((m, idx) => `<span class="${item.b.cross_model && idx > 0 ? "cross" : ""}">${esc(m)}</span>`).join("")}</div></td>
+            <td data-lbl="Watchout" style="color:var(--mute);font-size:12.5px">${esc(item.b.cp_interchange_selected || item.b.fitment_watchout || "Verify stamped OEM # on pull.")}</td>
+            <td class="val-ic-dprice" style="text-align:right;font-weight:750;white-space:nowrap">${CAD(item.mid)}</td>
           </tr>`).join("")}</tbody>
         </table></div>
       </div>

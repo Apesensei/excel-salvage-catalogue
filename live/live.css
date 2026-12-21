@@ -276,3 +276,174 @@ body.has-val main{grid-template-columns:repeat(auto-fill,minmax(370px,1fr));gap:
 .val-top3 span{font-size:11.5px;background:#fff;border:1px solid var(--line);border-radius:7px;padding:3px 7px;color:var(--ink)}
 .val-ccta{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:650;color:var(--mute);margin-top:auto;padding-top:2px}
 .val-ccta span:last-child{color:var(--info)}
+
+/* Desktop defaults for mobile-only helpers (keep desktop 100% untouched) */
+.val-econ-wrap{margin-top:10px}
+.val-econ-sum{display:none;list-style:none;cursor:pointer}
+.val-econ-sum::-webkit-details-marker{display:none}
+.val-efx{margin-left:auto;font-size:12px;color:var(--mute)}
+.val-m3row{display:none}
+.val-sim summary.val-simt{list-style:none;cursor:default;display:flex;justify-content:space-between;align-items:center}
+.val-sim summary.val-simt::-webkit-details-marker{display:none}
+.val-sim summary.val-simt em{display:none;font-style:normal}
+.val-simbody{display:grid;gap:10px;margin-top:8px}
+.val-phead-m{display:contents}
+.val-ptgt-m{display:none}
+.val-ic-title{font-weight:700}
+.val-ic-mprice{display:none}
+
+/* ==========================================================================
+   A-to-Z IPHONE / MOBILE OVERHAUL (<= 700px) — Desktop remains untouched!
+   ========================================================================== */
+@media(max-width:700px){
+  /* Prevent ANY horizontal overflow across the entire app */
+  html,body{overflow-x:clip}
+  .wrap{padding:0 12px}
+  .box{padding:13px 13px;border-radius:12px;min-width:0;max-width:100%}
+  .box h3{font-size:12px;margin-bottom:8px}
+  .split,.split>div,.db.live section{min-width:0;max-width:100%}
+  input,select,textarea{font-size:16px!important} /* stops iOS Safari auto-zoom */
+
+  /* Compact mobile header & horizontal snap KPI strip */
+  .is-live header{padding:12px 12px 8px;gap:6px 8px}
+  .is-live h1{font-size:18px;letter-spacing:-.02em}
+  .lbtns{gap:6px}
+  .lbtns .ib{height:34px;padding:0 10px;font-size:13px}
+  #valHead{margin-top:8px}
+  .val-kpis{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:0 -12px;padding:2px 12px 4px}
+  .val-kpis::-webkit-scrollbar{display:none}
+  .val-kpi{flex:0 0 152px;scroll-snap-align:start;padding:9px 11px;border-radius:11px}
+  .val-kpi b{font-size:18px}
+  .val-kpi span{font-size:11px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .val-kpi small{font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* Collapsible Halifax Assumptions drawer on mobile (36px collapsed instead of 220px!) */
+  .val-econ-wrap{margin-top:8px;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .val-econ-sum{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 12px;font-size:12px;font-weight:650;color:var(--ink)}
+  .val-econ-sum span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .val-econ-sum em{font-style:normal;color:var(--info);white-space:nowrap;font-size:12px}
+  .val-econ-wrap .val-econ{border:0;border-top:1px solid var(--line);border-radius:0;padding:10px 12px;display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;margin-top:0}
+  .val-econ .val-et,.val-efx{display:none}
+  .val-econ label{flex-direction:column;align-items:stretch;gap:3px;font-size:11.5px}
+  .val-econ input[type=range]{width:100%;height:28px}
+  .val-econ b{font-size:13px}
+
+  /* Clean non-crushing sticky toolbar on iPhone */
+  .bar{position:relative;top:auto} /* never block 40% of iPhone viewport while scrolling! */
+  .bar .wrap{padding:10px 12px;gap:8px}
+  .search{flex:1 1 100%}
+  .search input{height:40px;padding:0 12px 0 36px}
+  .fl{display:flex;flex-wrap:wrap;gap:6px;overflow:visible;width:100%}
+  .fl select{flex:1 1 calc(50% - 4px);max-width:none;height:36px;font-size:13.5px!important}
+  #fSort{flex:1 1 100%;max-width:none}
+  .fl #lMoreF{height:36px;padding:0 10px;font-size:13px}
+  .tools{margin-left:auto;gap:6px}
+  .tools .ib{height:36px;padding:0 10px;font-size:13px}
+  .seg2 button{height:34px;padding:0 11px;font-size:12.5px}
+  .count{width:100%;margin-left:0;font-size:12px;order:9}
+
+  /* Single-line horizontal swipeable scope + triage + tier strips */
+  .val-triage{flex-direction:column;align-items:stretch;gap:7px;padding-top:8px}
+  .val-scope{width:100%;display:grid;grid-template-columns:repeat(3,1fr)}
+  .val-scope button{padding:0 4px;font-size:12px;height:34px}
+  .val-pgroup{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:0 -12px;padding:0 12px;margin-left:-12px!important}
+  .val-pgroup::-webkit-scrollbar{display:none}
+  .val-tpill{flex:0 0 auto;height:32px;font-size:12px;padding:0 11px}
+
+  /* Mobile Cards: crisp, zero horizontal overflow */
+  body.has-val main{grid-template-columns:1fr;gap:13px;padding-top:12px;padding-bottom:60px}
+  .card.val-card{border-radius:14px;min-width:0}
+  .val-ph{aspect-ratio:16/10}
+  .val-cbadge{left:10px;top:10px;font-size:10.5px;padding:3px 9px}
+  .val-creuse{right:10px;top:10px;font-size:10.5px;padding:3px 7px}
+  .val-phfoot{left:10px;right:10px;bottom:8px}
+  .val-phtitle{font-size:17px}
+  .val-phsub{font-size:11.5px}
+  .val-cb{padding:12px 13px 13px;gap:9px}
+  .val-cmeta{grid-template-columns:1fr 46px;gap:2px 8px}
+  .val-cspec{font-size:12.5px}
+  .val-cvin{font-size:11px;word-break:break-all}
+  .val-cmini svg{width:44px;height:auto}
+  .val-ccash{padding:10px 11px;gap:7px}
+  .val-cchead span{font-size:10.5px}
+  .val-cchead b{font-size:18px}
+  .val-cmp3>div{grid-template-columns:72px 1fr 56px;gap:6px;font-size:11.5px}
+  .val-top3{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .val-top3::-webkit-scrollbar{display:none}
+  .val-top3 span{flex:0 0 auto;font-size:11px}
+  .val-ccta{font-size:11.5px}
+
+  /* Mobile Fullscreen Modal + iOS Safe Areas */
+  dialog{width:100vw;height:100dvh;max-height:100dvh;border-radius:0}
+  .dh{padding:max(10px,env(safe-area-inset-top)) 10px 10px 12px;gap:6px}
+  .dh h2{font-size:15.5px}
+  .dh .ib{height:34px;min-width:34px;padding:0 8px;font-size:13px}
+  .tabs{padding:0 8px;gap:0;-webkit-overflow-scrolling:touch}
+  .tabs button{padding:11px 11px 9px;font-size:13.5px}
+  .db.live{padding:12px 12px calc(28px + env(safe-area-inset-bottom))}
+  .db.live section{gap:11px}
+
+  /* Mobile Valuation Tab Overhaul */
+  .val-gauge{width:220px}
+  .val-big{font-size:25px}
+  .val-sub{font-size:12.5px;margin:5px auto 8px}
+  .val-m3row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0 4px}
+  .val-m3row>div{background:#faf9f6;border:1px solid var(--line);border-radius:9px;padding:7px 5px;text-align:center}
+  .val-m3row>div.on{border-color:var(--good);background:#f3faf5}
+  .val-m3row>div.on.flip{border-color:var(--info);background:#f3f7fd}
+  .val-m3row span{display:block;font-size:10.5px;color:var(--mute);font-weight:650;text-transform:uppercase}
+  .val-m3row b{display:block;font-size:14.5px;font-weight:800;margin-top:2px;font-variant-numeric:tabular-nums}
+  .val-applybtn{width:100%;height:42px;font-size:14px}
+
+  /* Collapsible Yard Simulator on mobile with full-width 2-col thumb buttons */
+  .val-sim{margin-top:12px;padding-top:10px}
+  .val-sim summary.val-simt{cursor:pointer;padding:4px 0}
+  .val-sim summary.val-simt em{display:inline;color:var(--info);font-size:12px;font-weight:650}
+  .val-simg .seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .val-simg .seg button{min-height:38px;padding:6px 8px;font-size:12px;line-height:1.2;text-align:center}
+
+  /* Compact 2x2 Pull Plan Summary on mobile */
+  .val-pullsum{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;padding:11px 12px}
+  .val-pullsum>div:last-child{grid-column:1/-1;border-top:1px solid rgba(255,255,255,.14);padding-top:8px;display:flex;justify-content:space-between;align-items:baseline}
+  .val-pullsum b{font-size:16px}
+
+  /* Mobile Price Bar Cards: stacked vertical iPhone card layout! */
+  .val-phdr{gap:8px}
+  .val-phdr .summary{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;width:100%}
+  .val-pcard{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px 9px;padding:11px;align-items:start}
+  .val-pchk{margin-top:2px}
+  .val-pinfo{min-width:0}
+  .val-phead-m{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+  .val-pname{font-size:14px}
+  .val-ptgt-m{display:block;font-size:16px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--ink)}
+  .val-ptgt{display:none}
+  .val-pbar-col{grid-column:1/-1;min-width:0}
+  .val-fits{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+  .val-fits::-webkit-scrollbar{display:none}
+  .val-fits span{flex:0 0 auto}
+  .val-pacts{justify-content:space-between}
+  .val-adbtn{height:34px;padding:0 11px;font-size:12.5px}
+  .val-drawer{grid-column:1/-1}
+  .val-dtop{flex-direction:column;align-items:stretch}
+  .val-dtop label{flex-direction:column;align-items:stretch;gap:4px}
+  .val-dtop input{height:40px}
+  .val-dtop .ib{width:100%;height:38px;justify-content:center}
+  .val-adprev pre{font-size:12px;word-break:break-word}
+
+  /* Mobile Interchange Tab: convert 5-col table into clean zero-scroll stacked cards! */
+  .val-specplate{grid-template-columns:1fr 1fr}
+  .val-specplate b{font-size:13.5px;word-break:break-word}
+  .val-ict thead{display:none}
+  .val-ict,.val-ict tbody,.val-ict tr,.val-ict td{display:block;width:100%}
+  .val-ict tr{border:1px solid var(--line);border-radius:10px;padding:10px 11px;margin-bottom:9px;background:#faf9f6}
+  .val-ict td{border:0;padding:3px 0}
+  .val-ic-title{display:flex!important;justify-content:space-between;align-items:baseline;gap:8px;font-size:14.5px;padding-bottom:5px!important;border-bottom:1px solid var(--line)!important;margin-bottom:5px}
+  .val-ic-mprice{display:inline;font-size:15px;font-weight:800;white-space:nowrap}
+  .val-ic-dprice{display:none!important}
+  .val-icm span{font-size:11.5px}
+
+  /* Mobile Table View: clean compact scroll */
+  .inv{min-width:760px}
+  .inv td,.inv th button{font-size:12.5px}
+  .tp{width:56px}.tp img,.val-tnoph{width:50px;height:38px}
+}
