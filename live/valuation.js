@@ -10,6 +10,7 @@ window.VAL = (() => {
   const openAds = new Set();
   let icCrossOnly = false;
   let partFilter = "all";
+  let verdictFilter = "all"; // all | flip | dismantle | crush | dup
 
   const savedEcon = (() => { try { return JSON.parse(localStorage.valEcon || "{}"); } catch { return {}; } })();
   const ECON = {
@@ -282,6 +283,183 @@ window.VAL = (() => {
       (b.oem_part_number || "").toLowerCase().includes(q) ||
       (b.fits_models || []).some(m => m.toLowerCase().includes(q))
     );
+  }
+
+  function findCrossMatches(c, q) {
+    if (!q || !ctx?.isEditor() || !ready) return [];
+    const baseHay = [c.id, ymmSafe(c), c.decoded?.trim, c.vin?.v, c.plate].join(" ").toLowerCase();
+    if (baseHay.includes(q)) return [];
+    const e = evalCar(c); if (!e) return [];
+    const hits = [];
+    for (const item of e.parts) {
+      const m = (item.b.fits_models || []).find(f => f.toLowerCase().includes(q));
+      if (m || (item.b.oem_part_number || "").toLowerCase().includes(q)) {
+        hits.push({ part: item.b.part_name.split("(")[0].trim(), fit: m || item.b.oem_part_number, price: item.mid });
+      }
+    }
+    return hits.slice(0, 3);
+  }
+
+  function match(c) {
+    if (!ctx?.isEditor() || !ready || verdictFilter === "all") return true;
+    const e = evalCar(c);
+    if (!e) return false;
+    if (verdictFilter === "flip") return e.verdict === "flip" || e.verdict === "test";
+    if (verdictFilter === "dismantle") return e.verdict === "dismantle";
+    if (verdictFilter === "crush") return e.verdict === "crush";
+    if (verdictFilter === "dup") return e.reuseCount > 1;
+    return true;
+  }
+
+  function card(c) {
+    if (!ctx?.isEditor() || !ready) return "";
+    const e = evalCar(c);
+    if (!e) return "";
+    const esc = ctx.esc;
+    const h = ctx.hero(c);
+    const maxScale = Math.max(e.scrapWhole, e.netDismantle, e.flipViable ? e.flipNetMid : 0, 4000);
+    const topParts = [...e.parts].filter(x => x.selected && x.mid > 0).sort((a, b) => b.mid - a.mid).slice(0, 3);
+    const q = (document.getElementById("q")?.value || "").trim().toLowerCase();
+    const xHits = findCrossMatches(c, q);
+    const prim = c.damage?.primary || "None visible";
+    const isClean = /None visible|Minor Dents/i.test(prim);
+    const ab = c.airbags?.v || "Not seen";
+    const bagsOk = ab === "Not deployed", bagsBlown = ab === "Deployed";
+    const tier = e.fam?.tier || "A";
+    const imgSrc = h ? ctx.img(h, "thumb") : "";
+    const specTxt = [c.spec?.engine_code || c.decoded?.engine, c.spec?.transmission_code, c.decoded?.drive].filter(Boolean).join(" · ");
+
+    return `<article class="card val-card" data-id="${esc(c.id)}" tabindex="0" role="button" aria-label="${esc(ymmSafe(c))}">
+      <div class="val-ph">
+        ${imgSrc ? `<img loading="lazy" decoding="async" src="${imgSrc}" alt="${esc(ymmSafe(c))}">` : `<div class="val-noph">No lot photos yet (${esc(c.id)})</div>`}
+        <div class="val-phgrad"></div>
+        <span class="val-cbadge ${e.verdict}">${esc(e.verdictLabel)}</span>
+        <span class="val-creuse">${e.reuseCount > 1 ? `Dup Family · ${e.reuseCount} cars` : `Tier ${esc(tier)} · ${e.parts.length} live comps`}</span>
+        <div class="val-phfoot">
+          <div>
+            <div class="val-phtitle">${esc(ymmSafe(c))}</div>
+            <div class="val-phsub">${esc(c.id)}${c.decoded?.trim ? " · " + esc(c.decoded.trim) : ""}${c.colour ? " · " + esc(c.colour) : ""}</div>
+          </div>
+          <span class="val-phcnt">${c.photos.length} photo${c.photos.length === 1 ? "" : "s"}</span>
+        </div>
+      </div>
+
+      <div class="val-cb">
+        <div class="val-cmeta">
+          <div class="val-cspec">${esc(specTxt || "See specs")}</div>
+          <div class="val-cvin">${esc(c.vin?.v || "VIN not read")}${c.plate ? " · Plate " + esc(c.plate) : ""}</div>
+          <div class="val-csub">${c.odometer_km ? `<b>${c.odometer_km.toLocaleString("en-CA")} km</b>` : "Odo unknown"} · ${esc(prim)}</div>
+          <div class="val-cmini">${ctx.diagram(c.panels, 52)}</div>
+        </div>
+
+        <div class="val-cchips">
+          ${c.row?.path ? `<span class="chip path">Set: ${esc(c.row.path)}</span>` : ""}
+          <span class="chip ${isClean ? "good" : "bad"}">${esc(prim)}</span>
+          <span class="chip ${bagsOk ? "good" : bagsBlown ? "bad" : ""}">${bagsOk ? "Airbags intact" : bagsBlown ? "Airbags deployed" : "Bags: " + esc(ab)}</span>
+          <span class="chip info">Tier ${esc(tier)}</span>
+          ${c.row?.stage && c.row.stage !== "In yard" ? `<span class="chip info">${esc(c.row.stage)}</span>` : ""}
+          ${c.yard_spot ? `<span class="chip">Spot ${esc(c.yard_spot)}</span>` : ""}
+        </div>
+
+        ${xHits.length ? `<div class="val-xmatch"><b>Cross-Model Match for “${esc(q)}”:</b> ${xHits.map(x => `${esc(x.part)} (${esc(x.fit)} · ${CAD(x.price)})`).join(" · ")}</div>` : ""}
+
+        <div class="val-ccash">
+          <div class="val-cchead">
+            <span>${e.verdict === "flip" || e.verdict === "test" ? "Optimal Net Cash (If Runs Clean)" : e.verdict === "crush" ? "Scrap Floor (Best Path)" : "Est. 12-Mo Halifax Net Recovery"}</span>
+            <b>${CAD(e.bestCash)} <small>CAD</small></b>
+          </div>
+          <div class="val-cmp3">
+            <div><span class="cl">Scrap Floor</span><div class="ct"><i class="scrap" style="width:${Math.max(5, e.scrapWhole/maxScale*100)}%"></i></div><span class="cv">${CAD(e.scrapWhole)}</span></div>
+            <div><span class="cl">Net Part-Out</span><div class="ct"><i class="part" style="width:${Math.max(5, e.netDismantle/maxScale*100)}%"></i></div><span class="cv" style="color:var(--good)">${CAD(e.netDismantle)}</span></div>
+            <div><span class="cl">Flip Whole</span><div class="ct"><i class="flip" style="width:${e.flipViable ? Math.max(5, e.flipNetMid/maxScale*100) : 0}%"></i></div><span class="cv" style="color:${e.flipViable ? "var(--info)" : "var(--faint)"}">${e.flipViable ? CAD(e.flipNetMid) : "N/A"}</span></div>
+          </div>
+          <div class="val-top3">
+            ${topParts.length ? topParts.map(x => `<span>${esc(x.b.part_name.split("(")[0].trim())} <b>${CAD(x.mid)}</b></span>`).join("") : `<span>Verify on lot / Scrap floor</span>`}
+          </div>
+        </div>
+
+        <div class="val-ccta">
+          <span>Selected gross: ${CAD(e.grossMid)} CAD</span>
+          <span>Decision Gauge &amp; Price Bars &rarr;</span>
+        </div>
+      </div>
+    </article>`;
+  }
+
+  function renderHeader() {
+    const on = Boolean(ctx?.isEditor() && ready);
+    document.body.classList.toggle("has-val", on);
+    if (!on) {
+      document.getElementById("valHead")?.remove();
+      document.getElementById("valTriage")?.remove();
+      return;
+    }
+    const cars = ctx.getCars();
+    const evals = cars.map(c => ({ c, e: evalCar(c) })).filter(x => x.e);
+    const totalBase = evals.reduce((s, x) => s + Math.max(x.e.scrapWhole, x.e.netDismantle), 0);
+    const totalFlipUp = evals.reduce((s, x) => s + ((x.e.verdict === "flip" || x.e.verdict === "test") ? Math.max(0, x.e.flipNetMid - Math.max(x.e.scrapWhole, x.e.netDismantle)) : 0), 0);
+    const totalScrap = evals.reduce((s, x) => s + x.e.scrapWhole, 0);
+    const flipCnt = evals.filter(x => x.e.verdict === "flip" || x.e.verdict === "test").length;
+    const dismCnt = evals.filter(x => x.e.verdict === "dismantle").length;
+    const crushCnt = evals.filter(x => x.e.verdict === "crush").length;
+    const dupCnt = evals.filter(x => x.e.reuseCount > 1).length;
+    let totalBench = 0;
+    benchmarks.forEach(arr => totalBench += arr.length);
+
+    const qIn = document.getElementById("q");
+    if (qIn) qIn.placeholder = "Search unit, VIN, make, part, or buyer model (Tucson, Kona, Fusion, 370Z, Pilot, Hemi)...";
+
+    let head = document.getElementById("valHead");
+    if (!head) {
+      head = document.createElement("div");
+      head.id = "valHead";
+      document.getElementById("stats")?.insertAdjacentElement("afterend", head);
+    }
+    head.innerHTML = `
+      <div class="val-kpis">
+        <button type="button" class="val-kpi acc ${verdictFilter==="all"?"on":""}" data-vtf="all"><b>${CAD(totalBase)}</b><span>Verified Salvage Baseline (${evals.length} Cars)</span><small>Live Car-Part net / scrap (${CAD(totalScrap)} scrap floor)</small></button>
+        <button type="button" class="val-kpi ${verdictFilter==="flip"?"on":""}" data-vtf="flip"><b>+${CAD(totalFlipUp)}</b><span>Conditional Flip Upside (${flipCnt} Cars)</span><small>Only if tested clean &amp; clear lien (≥+${CAD(ECON.flipHurdle)})</small></button>
+        <button type="button" class="val-kpi ${verdictFilter==="dismantle"?"on":""}" data-vtf="dismantle"><b>${dismCnt} <small style="display:inline;color:var(--mute)">cars</small></b><span>Dismantle &amp; Part Out</span><small>High-margin live Car-Part assemblies</small></button>
+        <button type="button" class="val-kpi ${verdictFilter==="crush"?"on":""}" data-vtf="crush"><b>${crushCnt} <small style="display:inline;color:var(--mute)">cars</small></b><span>Crush / Scrap Floor</span><small>Flooded NS supply — save bay hours</small></button>
+        <button type="button" class="val-kpi ${verdictFilter==="dup"?"on":""}" data-vtf="dup"><b>${totalBench} Live</b><span>Car-Part.com Canada Comps</span><small>${families.size} families · ${dupCnt} duplicate yard cars</small></button>
+      </div>
+      <div class="val-econ" style="margin-top:10px">
+        <span class="val-et">Halifax Live Assumptions</span>
+        <label>Sell-Through <input id="vTopSell" type="range" min="35" max="85" step="5" value="${Math.round(ECON.sellThrough*100)}"> <b>${Math.round(ECON.sellThrough*100)}%</b></label>
+        <label>Labor <input id="vTopLab" type="range" min="0" max="85" step="5" value="${ECON.laborRate}"> <b>$${ECON.laborRate}/hr</b></label>
+        <label>Scrap <input id="vTopScr" type="range" min="160" max="320" step="10" value="${ECON.scrapPerTonne}"> <b>$${ECON.scrapPerTonne}/t</b></label>
+        <label>Flip Hurdle <input id="vTopHurd" type="range" min="1000" max="5000" step="500" value="${ECON.flipHurdle}"> <b>+${CAD(ECON.flipHurdle)}</b></label>
+        <button type="button" class="ib" id="vTopReset" style="height:30px;font-size:12px;padding:0 10px">Reset</button>
+        <span style="margin-left:auto;font-size:12px;color:var(--mute)">Halifax, NS (B3K 1A1) · Editor Only</span>
+      </div>
+    `;
+    head.querySelectorAll("[data-vtf]").forEach(b => b.onclick = () => {
+      verdictFilter = b.dataset.vtf;
+      ctx.render();
+    });
+    const wire = (id, fn) => { const el = document.getElementById(id); if (el) el.oninput = ev => { fn(+ev.target.value); saveEconLocal(); ctx.render(); }; };
+    wire("vTopSell", v => ECON.sellThrough = v / 100);
+    wire("vTopLab", v => ECON.laborRate = v);
+    wire("vTopScr", v => ECON.scrapPerTonne = v);
+    wire("vTopHurd", v => ECON.flipHurdle = v);
+    const rst = document.getElementById("vTopReset");
+    if (rst) rst.onclick = () => { ECON.sellThrough = 0.60; ECON.laborRate = 45; ECON.scrapPerTonne = 220; ECON.flipHurdle = 3000; saveEconLocal(); ctx.render(); };
+
+    let tr = document.getElementById("valTriage");
+    if (!tr) {
+      tr = document.createElement("div");
+      tr.id = "valTriage";
+      tr.className = "val-triage";
+      document.querySelector(".bar .wrap")?.appendChild(tr);
+    }
+    tr.innerHTML = [
+      ["all", `All (${evals.length})`],
+      ["flip", `Test / Flip Whole (${flipCnt})`],
+      ["dismantle", `Dismantle (${dismCnt})`],
+      ["crush", `Crush / Scrap (${crushCnt})`],
+      ["dup", `Duplicates in Yard (${dupCnt})`],
+    ].map(([k, lbl]) => `<button type="button" class="val-tpill" data-vtf="${k}" aria-pressed="${verdictFilter===k}">${lbl}</button>`).join("");
+    tr.querySelectorAll("[data-vtf]").forEach(b => b.onclick = () => { verdictFilter = b.dataset.vtf; ctx.render(); });
   }
 
   function sortScore(c) {
@@ -572,5 +750,5 @@ window.VAL = (() => {
     return !error && data?.length ? data[0] : null;
   }
 
-  return { init, refresh, get ready() { return ready; }, evalCar, chips, searchHit, sortScore, renderValuationTab, renderInterchangeTab, bind, checkNewCarFamily };
+  return { init, refresh, get ready() { return ready; }, evalCar, chips, card, match, renderHeader, searchHit, sortScore, renderValuationTab, renderInterchangeTab, bind, checkNewCarFamily };
 })();

@@ -470,6 +470,7 @@ window.LIVE = (() => {
       <td><button type="button" class="tid">${esc(ymm(c))}</button><small>${esc([c.colour, c.plate, c.vin.v].filter(Boolean).join(" · "))}</small></td><td>${pick("tPath", PATHS, c.row.path, true)}</td>${hasVal ? `<td style="font-weight:700;white-space:nowrap">${ve ? dollars(ve.bestCash) + `<small>${esc(ve.verdict === "test" ? "Test→Flip" : ve.verdict)}</small>` : ""}</td>` : ""}<td>${pick("tStage", STAGES, c.row.stage)}</td><td>${esc(c.yard_spot)}</td>${money ? `<td>${asking(c) != null ? dollars(asking(c)) : ""}</td>` : ""}<td>${goodN(c)} of ${c.parts.length}</td><td>${c.need.all.length || "Done"}</td><td>${esc(new Date(c.row.updated_at).toLocaleDateString("en-CA", {month: "short", day: "numeric"}))}</td></tr>`; }).join("")}</tbody></table></div>`;
   };
   L.after = () => {
+    window.VAL && VAL.renderHeader();
     grid.classList.toggle("picking", !!picked);
     grid.querySelectorAll("[data-id]").forEach(el => el.classList.toggle("picked", !!picked?.has(el.dataset.id)));
     $("lBulk").hidden = !picked; if (picked) $("lN").textContent = picked.size ? `${picked.size} selected` : "Tap the cars you want";
@@ -571,12 +572,13 @@ window.LIVE = (() => {
     }, true);
     grid.addEventListener("change", e => { const id = e.target.closest("[data-id]")?.dataset.id; if (id) quick(id, e.target.className === "tPath" ? {path: e.target.value || null} : {stage: e.target.value}, "Saved").then(render); });
     grid.innerHTML = `<div class="empty">Loading cars…</div>`;
-    window.VAL && VAL.init({sb, esc, toast, why, redraw, openCar: c => open(c), quick, getCars: () => CARS, isEditor: () => L.editor});
+    window.VAL && VAL.init({sb, esc, toast, why, redraw, openCar: c => open(c), quick, getCars: () => CARS, isEditor: () => L.editor, hero, img, diagram, render});
     try {
       const {data: {session}} = await sb.auth.getSession();
       setUser(session, session && must(await sb.rpc("am_editor")));
       if (L.editor && $("fSort") && !$("fSort").querySelector('option[value="val"]')) {
         $("fSort").insertAdjacentHTML("afterbegin", `<option value="val">Sort: highest est. net</option>`);
+        $("fSort").value = "val";
       }
       await refresh(); openHash();
       if (!CARS.length) grid.innerHTML = `<div class="empty">${L.editor ? "Empty so far. Press “Move the old catalogue in” to start." : "No cars here yet."}</div>`;

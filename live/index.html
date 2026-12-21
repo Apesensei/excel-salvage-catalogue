@@ -232,6 +232,7 @@ function chips(c) {
 }
 
 function card(c) {
+  if (window.VAL?.card) { const v = VAL.card(c); if (v) return v; }
   const h = hero(c);
   return `<button class="card" data-id="${esc(c.id)}" aria-label="${esc(ymm(c))}">
     <div class="ph">${h ? `<img loading="lazy" decoding="async" src="${img(h, "thumb")}" alt="">` : ""}${c.sheet_match.yard_id ? "" : '<span class="ns">Not in sheet</span>'}<span class="n">${c.photos.length} photo${c.photos.length === 1 ? "" : "s"}</span></div>
@@ -322,7 +323,7 @@ const F = ["q", "fMake", "fDmg", "fVin", "fSheet", "fPhoto", "fBatch", ...(windo
 const base = id => id === "fSheet" && window.LIVE ? "in" : ""; // the live page works on the cars in the sheet unless told otherwise
 function render() {
   const q = $("q").value.trim().toLowerCase(), mk = fMake.value, d = fDmg.value, s = fSheet.value, vf = fVin.value, b = fBatch.value, ph = fPhoto.value;
-  list = CARS.filter(c => (!window.LIVE || LIVE.match(c)) && (!mk || c.decoded.make === mk) && (!b || c.batch === b)
+  list = CARS.filter(c => (!window.LIVE || LIVE.match(c)) && (!window.VAL || VAL.match(c)) && (!mk || c.decoded.make === mk) && (!b || c.batch === b)
     && (!d || (d === "none" && !damaged(c)) || (d === "dmg" && c.damage.primary && damaged(c)) || (d === "bags" && c.airbags.v === "Deployed") || (d === "whole" && whole(c)))
     && (!s || (s === "in") === !!c.sheet_match.yard_id) && (!vf || (vf === "ok") === (c.vin.check_digit === "pass"))
     && (!ph || (ph === "any" ? c.need.all.length : ph === "around" ? c.need.around.length : c.need.all.some(x => x.startsWith(ph) || (ph === "Interior" && x.startsWith("Dash")))))
