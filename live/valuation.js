@@ -10,7 +10,9 @@ window.VAL = (() => {
   const openAds = new Set();
   let icCrossOnly = false;
   let partFilter = "all";
-  let verdictFilter = "all"; // all | flip | dismantle | crush | dup
+  let verdictFilter = "all"; // all | flip | dismantle | crush
+  let tierFilter = "all";    // all | A | B | C | dup
+  let tSort = { col: "best", dir: -1 };
 
   const savedEcon = (() => { try { return JSON.parse(localStorage.valEcon || "{}"); } catch { return {}; } })();
   const ECON = {
@@ -301,14 +303,95 @@ window.VAL = (() => {
   }
 
   function match(c) {
-    if (!ctx?.isEditor() || !ready || verdictFilter === "all") return true;
+    if (!ctx?.isEditor() || !ready) return true;
     const e = evalCar(c);
-    if (!e) return false;
-    if (verdictFilter === "flip") return e.verdict === "flip" || e.verdict === "test";
-    if (verdictFilter === "dismantle") return e.verdict === "dismantle";
-    if (verdictFilter === "crush") return e.verdict === "crush";
-    if (verdictFilter === "dup") return e.reuseCount > 1;
+    if (verdictFilter !== "all") {
+      if (!e) return false;
+      if (verdictFilter === "flip" && e.verdict !== "flip" && e.verdict !== "test") return false;
+      if (verdictFilter === "dismantle" && e.verdict !== "dismantle") return false;
+      if (verdictFilter === "crush" && e.verdict !== "crush") return false;
+    }
+    if (tierFilter !== "all") {
+      if (!e) return false;
+      if (tierFilter === "dup" && e.reuseCount < 2) return false;
+      if (["A", "B", "C"].includes(tierFilter) && (e.fam?.tier || "") !== tierFilter) return false;
+    }
     return true;
+  }
+
+  function resetFilters() {
+    verdictFilter = "all";
+    tierFilter = "all";
+  }
+
+  function sortScore(c, mode = "val") {
+    if (!ctx?.isEditor() || !ready) return -1;
+    const e = evalCar(c);
+    if (!e) return -1;
+    if (mode === "part") return e.netDismantle;
+    if (mode === "reuse") return e.reuseCount * 100000 + e.bestCash;
+    return e.bestCash;
+  }
+
+  function renderTable(list, pick, PATHS, STAGES, hasMoney, askingFn) {
+    if (!ctx?.isEditor() || !ready) return "";
+    const esc = ctx.esc;
+    const rows = [...list];
+    const rankPath = e => !e ? 9 : (e.verdict === "flip" ? 0 : e.verdict === "test" ? 1 : e.verdict === "dismantle" ? 2 : 3);
+    rows.sort((a, b) => {
+      const ea = evalCar(a), eb = evalCar(b);
+      let d = 0;
+      if (tSort.col === "best") d = (ea?.bestCash ?? -1) - (eb?.bestCash ?? -1);
+      else if (tSort.col === "part") d = (ea?.netDismantle ?? -1) - (eb?.netDismantle ?? -1);
+      else if (tSort.col === "flip") d = (ea?.flipViable ? ea.flipNetMid : -1) - (eb?.flipViable ? eb.flipNetMid : -1);
+      else if (tSort.col === "scrap") d = (ea?.scrapWhole ?? -1) - (eb?.scrapWhole ?? -1);
+      else if (tSort.col === "rec") d = rankPath(eb) - rankPath(ea);
+      else if (tSort.col === "dup") d = (ea?.reuseCount ?? 0) - (eb?.reuseCount ?? 0);
+      else if (tSort.col === "car") d = ymmSafe(a).localeCompare(ymmSafe(b));
+      return d * tSort.dir || ((eb?.bestCash ?? -1) - (ea?.bestCash ?? -1));
+    });
+    const th = (col, lbl, num) => `<th class="${num ? "num" : ""}" aria-sort="${tSort.col === col ? (tSort.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-vtsort="${col}">${lbl}</button></th>`;
+    return `<div class="twrap"><table class="inv val-tbl">
+      <thead><tr>
+        <th></th>
+        ${th("car", "Unit &amp; Vehicle")}
+        <th>Tier / Damage</th>
+        ${th("rec", "Recommended Path")}
+        ${th("scrap", "Scrap Floor", true)}
+        ${th("part", "Net Part-Out (12-Mo)", true)}
+        ${th("flip", "Flip Whole Net", true)}
+        ${th("dup", "Family")}
+        <th>Your Decision</th>
+      </tr></thead>
+      <tbody>${rows.map(c => {
+        const e = evalCar(c);
+        const h = ctx.hero(c);
+        const imgSrc = h ? ctx.img(h, "thumb") : "";
+        const prim = c.damage?.primary || "None visible";
+        const cls = !e ? "" : e.verdict === "flip" ? "info" : e.verdict === "test" ? "warn" : e.verdict === "crush" ? "bad" : "good";
+        const recTxt = !e ? "Background / Unpriced" : e.verdict === "test" ? "Test → Flip Whole" : e.verdict === "flip" ? "Flip Whole" : e.verdict === "crush" ? "Crush / Scrap" : "Dismantle";
+        return `<tr data-id="${esc(c.id)}">
+          <td class="tp">${imgSrc ? `<img loading="lazy" src="${imgSrc}" alt="">` : `<div class="val-tnoph">No img</div>`}</td>
+          <td>
+            <button type="button" class="tid">${esc(c.id)} · ${esc(ymmSafe(c))}</button>
+            <small>${esc([c.decoded?.trim, c.spec?.engine_code, c.spec?.transmission_code].filter(Boolean).join(" · "))}</small>
+            <small class="mono" style="color:var(--faint)">${esc(c.vin?.v || "VIN not read")}</small>
+          </td>
+          <td>${e ? `<span class="chip">Tier ${esc(e.fam?.tier || "A")}</span>` : `<span class="chip">Other Yard</span>`}<small style="margin-top:3px">${esc(prim)}</small></td>
+          <td><span class="chip ${cls}">${esc(recTxt)}</span></td>
+          <td class="num">${e ? CAD(e.scrapWhole) : "<span style='color:var(--faint)'>—</span>"}</td>
+          <td class="num" style="color:var(--good)">${e ? `<b>${CAD(e.netDismantle)}</b><small>Gross ${CAD(e.grossMid)}</small>` : "<span style='color:var(--faint)'>—</span>"}</td>
+          <td class="num" style="color:${e?.flipViable ? "var(--info)" : "var(--faint)"}">${e?.flipViable ? `<b>${CAD(e.flipNetMid)}</b>` : "N/A"}</td>
+          <td>${e ? `<span class="chip ${e.reuseCount > 1 ? "info" : ""}">${e.reuseCount > 1 ? `Dup ×${e.reuseCount}` : "Unique"}</span>` : "—"}</td>
+          <td class="val-dec">${pick("tPath", PATHS, c.row.path, true)}</td>
+        </tr>`;
+      }).join("")}</tbody>
+    </table></div>`;
+  }
+
+  function handleTableSort(col) {
+    tSort = { col, dir: tSort.col === col ? -tSort.dir : (col === "car" ? 1 : -1) };
+    ctx.render();
   }
 
   function card(c) {
@@ -403,11 +486,19 @@ window.VAL = (() => {
     const dismCnt = evals.filter(x => x.e.verdict === "dismantle").length;
     const crushCnt = evals.filter(x => x.e.verdict === "crush").length;
     const dupCnt = evals.filter(x => x.e.reuseCount > 1).length;
+    const tA = evals.filter(x => x.e.fam?.tier === "A").length;
+    const tB = evals.filter(x => x.e.fam?.tier === "B").length;
+    const tC = evals.filter(x => x.e.fam?.tier === "C").length;
+    const ownedCnt = cars.filter(c => c.sheet_match?.yard_id).length;
+    const otherCnt = cars.length - ownedCnt;
+    const sheetVal = document.getElementById("fSheet")?.value ?? "in";
     let totalBench = 0;
     benchmarks.forEach(arr => totalBench += arr.length);
 
     const qIn = document.getElementById("q");
     if (qIn) qIn.placeholder = "Search unit, VIN, make, part, or buyer model (Tucson, Kona, Fusion, 370Z, Pilot, Hemi)...";
+    const mf = document.getElementById("lMoreF");
+    if (mf && !document.body.classList.contains("allf")) mf.textContent = "Yard Filters";
 
     let head = document.getElementById("valHead");
     if (!head) {
@@ -417,11 +508,11 @@ window.VAL = (() => {
     }
     head.innerHTML = `
       <div class="val-kpis">
-        <button type="button" class="val-kpi acc ${verdictFilter==="all"?"on":""}" data-vtf="all"><b>${CAD(totalBase)}</b><span>Verified Salvage Baseline (${evals.length} Cars)</span><small>Live Car-Part net / scrap (${CAD(totalScrap)} scrap floor)</small></button>
+        <button type="button" class="val-kpi acc ${verdictFilter==="all" && tierFilter==="all"?"on":""}" data-vtf="all"><b>${CAD(totalBase)}</b><span>Verified Salvage Baseline (${evals.length} Owned)</span><small>Live Car-Part net / scrap (${CAD(totalScrap)} floor)</small></button>
         <button type="button" class="val-kpi ${verdictFilter==="flip"?"on":""}" data-vtf="flip"><b>+${CAD(totalFlipUp)}</b><span>Conditional Flip Upside (${flipCnt} Cars)</span><small>Only if tested clean &amp; clear lien (≥+${CAD(ECON.flipHurdle)})</small></button>
-        <button type="button" class="val-kpi ${verdictFilter==="dismantle"?"on":""}" data-vtf="dismantle"><b>${dismCnt} <small style="display:inline;color:var(--mute)">cars</small></b><span>Dismantle &amp; Part Out</span><small>High-margin live Car-Part assemblies</small></button>
-        <button type="button" class="val-kpi ${verdictFilter==="crush"?"on":""}" data-vtf="crush"><b>${crushCnt} <small style="display:inline;color:var(--mute)">cars</small></b><span>Crush / Scrap Floor</span><small>Flooded NS supply — save bay hours</small></button>
-        <button type="button" class="val-kpi ${verdictFilter==="dup"?"on":""}" data-vtf="dup"><b>${totalBench} Live</b><span>Car-Part.com Canada Comps</span><small>${families.size} families · ${dupCnt} duplicate yard cars</small></button>
+        <button type="button" class="val-kpi ${verdictFilter==="dismantle"?"on":""}" data-vtf="dismantle"><b>${dismCnt} <small style="display:inline;color:var(--mute)">cars</small></b><span>Recommended Dismantle</span><small>High-margin live Car-Part assemblies</small></button>
+        <button type="button" class="val-kpi ${verdictFilter==="crush"?"on":""}" data-vtf="crush"><b>${crushCnt} <small style="display:inline;color:var(--mute)">cars</small></b><span>Recommended Crush</span><small>Flooded NS supply — save bay hours</small></button>
+        <button type="button" class="val-kpi ${tierFilter==="dup"?"on":""}" data-vtier="dup"><b>${totalBench} Live</b><span>Car-Part.com Canada Comps</span><small>${families.size} families · ${dupCnt} duplicate yard cars</small></button>
       </div>
       <div class="val-econ" style="margin-top:10px">
         <span class="val-et">Halifax Live Assumptions</span>
@@ -435,6 +526,13 @@ window.VAL = (() => {
     `;
     head.querySelectorAll("[data-vtf]").forEach(b => b.onclick = () => {
       verdictFilter = b.dataset.vtf;
+      if (verdictFilter === "all") tierFilter = "all";
+      const fs = document.getElementById("fSheet"); if (fs) fs.value = "in";
+      ctx.render();
+    });
+    head.querySelectorAll("[data-vtier]").forEach(b => b.onclick = () => {
+      tierFilter = tierFilter === b.dataset.vtier ? "all" : b.dataset.vtier;
+      const fs = document.getElementById("fSheet"); if (fs) fs.value = "in";
       ctx.render();
     });
     const wire = (id, fn) => { const el = document.getElementById(id); if (el) el.oninput = ev => { fn(+ev.target.value); saveEconLocal(); ctx.render(); }; };
@@ -452,21 +550,33 @@ window.VAL = (() => {
       tr.className = "val-triage";
       document.querySelector(".bar .wrap")?.appendChild(tr);
     }
-    tr.innerHTML = [
-      ["all", `All (${evals.length})`],
-      ["flip", `Test / Flip Whole (${flipCnt})`],
-      ["dismantle", `Dismantle (${dismCnt})`],
-      ["crush", `Crush / Scrap (${crushCnt})`],
-      ["dup", `Duplicates in Yard (${dupCnt})`],
-    ].map(([k, lbl]) => `<button type="button" class="val-tpill" data-vtf="${k}" aria-pressed="${verdictFilter===k}">${lbl}</button>`).join("");
+    tr.innerHTML = `
+      <div class="seg2 val-scope" role="group" aria-label="Inventory scope">
+        <button type="button" data-vscope="in" aria-pressed="${sheetVal==="in"}">Our Owned (${ownedCnt})</button>
+        <button type="button" data-vscope="out" aria-pressed="${sheetVal==="out"}">Other Yard (${otherCnt})</button>
+        <button type="button" data-vscope="" aria-pressed="${sheetVal===""}">All (${cars.length})</button>
+      </div>
+      ${sheetVal !== "out" ? `
+      <div class="val-pgroup">
+        ${[["all", `All (${evals.length})`], ["flip", `Test → Flip (${flipCnt})`], ["dismantle", `Dismantle (${dismCnt})`], ["crush", `Crush (${crushCnt})`]]
+          .map(([k, lbl]) => `<button type="button" class="val-tpill" data-vtf="${k}" aria-pressed="${verdictFilter===k}">${lbl}</button>`).join("")}
+      </div>
+      <div class="val-pgroup" style="margin-left:auto">
+        ${[["all", "All Tiers"], ["A", `Tier A (${tA})`], ["B", `Tier B (${tB})`], ["C", `Tier C (${tC})`], ["dup", `Duplicates (${dupCnt})`]]
+          .map(([k, lbl]) => `<button type="button" class="val-tpill" data-vtier="${k}" aria-pressed="${tierFilter===k}">${lbl}</button>`).join("")}
+      </div>` : `<span style="font-size:12.5px;color:var(--mute);align-self:center">Background yard archive (${otherCnt} unclaimed cars). Open any car → Valuation tab to link it to your 59 priced families if acquired.</span>`}
+    `;
+    tr.querySelectorAll("[data-vscope]").forEach(b => b.onclick = () => {
+      const fs = document.getElementById("fSheet");
+      if (fs) fs.value = b.dataset.vscope;
+      if (b.dataset.vscope === "out") { verdictFilter = "all"; tierFilter = "all"; }
+      ctx.render();
+    });
     tr.querySelectorAll("[data-vtf]").forEach(b => b.onclick = () => { verdictFilter = b.dataset.vtf; ctx.render(); });
+    tr.querySelectorAll("[data-vtier]").forEach(b => b.onclick = () => { tierFilter = b.dataset.vtier; ctx.render(); });
   }
 
-  function sortScore(c) {
-    if (!ctx?.isEditor() || !ready) return -1;
-    const e = evalCar(c);
-    return e ? e.bestCash : -1;
-  }
+  function hasValuation(id) { return ready && valuations.has(id); }
 
   function renderValuationTab(c) {
     const esc = ctx.esc;
@@ -750,5 +860,5 @@ window.VAL = (() => {
     return !error && data?.length ? data[0] : null;
   }
 
-  return { init, refresh, get ready() { return ready; }, evalCar, chips, card, match, renderHeader, searchHit, sortScore, renderValuationTab, renderInterchangeTab, bind, checkNewCarFamily };
+  return { init, refresh, get ready() { return ready; }, hasValuation, evalCar, chips, card, match, resetFilters, renderHeader, renderTable, handleTableSort, searchHit, sortScore, renderValuationTab, renderInterchangeTab, bind, checkNewCarFamily };
 })();

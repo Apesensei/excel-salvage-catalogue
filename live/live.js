@@ -253,11 +253,12 @@ window.LIVE = (() => {
     [n(c => c.row.cleared), "cleared to sell", "fStage=cleared"], [n(c => c.need.around.length), "missing a side", "fPhoto=around"], [n(c => c.vin.check_digit !== "pass"), "VINs to read", "fVin=bad"]]; };
   const SHOT = [["Front", "front"], ["Back", "rear"], ["Left", "left"], ["Right", "right"], ["VIN", "vin"], ["Interior", "interior"], ["Dash", "airbag"], ["Engine", "engine"], ["Odo", "odometer"]];
   const types = v => Object.entries(TYPE).map(([k, t]) => `<option value="${k}"${k === v ? " selected" : ""}>${t}</option>`).join("");
-  const TABS = ["Overview", "Valuation", "Interchange", "Photos", "Damage", "Parts", "To do", "History"];
+  const TABS = ["Valuation", "Interchange", "Overview", "Photos", "Damage", "Parts", "To do", "History"];
 
   L.detail = c => {
-    const ed = L.editor, r = c.row, ph = c.photos, i = list.indexOf(c), tabs = TABS.filter(t => ed || !["Valuation", "Interchange", "History"].includes(t)), todo = c.need.all.length + c.ask.length;
-    if (!tabs.includes(tab)) tab = "Overview";
+    const ed = L.editor, r = c.row, ph = c.photos, i = list.indexOf(c), hasV = ed && window.VAL?.hasValuation(c.id);
+    const tabs = TABS.filter(t => ed || !["Valuation", "Interchange", "History"].includes(t)), todo = c.need.all.length + c.ask.length;
+    if (!tabs.includes(tab) || (!hasV && (tab === "Valuation" || tab === "Interchange") && !$("dlg").open)) tab = hasV ? "Valuation" : "Overview";
     const n = {"Photos": ph.length, "To do": todo || ""}, sec = (t, html) => `<section role="tabpanel" aria-label="${t}" data-tab="${t}"${t === tab ? "" : " hidden"}>${html}</section>`;
     const boxes = (names, cls) => names.map(x => box(c, F_AT[x], x === "VIN" ? "mono two" : cls)).join("");
     const decide = ed ? `<div class="box"><h3>What happens to this car</h3>
@@ -462,12 +463,12 @@ window.LIVE = (() => {
   const SORTS = {"Vehicle": c => [c.decoded.make, model(c)].join(" ").toLowerCase(), "Path": c => c.row.path || "~", "Est. Net": c => -(window.VAL?.sortScore(c) ?? -1), "Stage": c => STAGES.indexOf(c.row.stage), "Spot": c => c.yard_spot || "~", "Asking": c => -(asking(c) ?? -1), "Good parts": c => -goodN(c), "To shoot": c => -c.need.all.length, "Changed": c => -new Date(c.row.updated_at)};
   L.table = () => {
     if (view !== "table") return "";
-    if (sortBy) { const k = SORTS[sortBy.col]; list.sort((a, b) => { const x = k(a), y = k(b); return (x < y ? -1 : x > y ? 1 : 0) * sortBy.dir; }); }
     const pick = (cls, o, v, none) => L.editor ? `<select class="${cls}" aria-label="${cls === "tPath" ? "Path" : "Stage"}">${none ? `<option value="">Not decided</option>` : ""}${opts(o, v)}</select>` : esc(v || "Not decided");
-    const hasVal = L.editor && window.VAL?.ready;
-    const heads = Object.keys(SORTS).filter(h => (h !== "Asking" || money) && (h !== "Est. Net" || hasVal));
-    return `<div class="twrap"><table class="inv"><thead><tr><th></th>${heads.map(h => `<th aria-sort="${sortBy?.col === h ? (sortBy.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-sort="${h}">${h}</button></th>`).join("")}</tr></thead><tbody>${list.map(c => { const ve = hasVal ? VAL.evalCar(c) : null; return `<tr data-id="${esc(c.id)}"><td class="tp">${hero(c) ? `<img loading="lazy" src="${img(hero(c), "thumb")}" alt="">` : ""}</td>
-      <td><button type="button" class="tid">${esc(ymm(c))}</button><small>${esc([c.colour, c.plate, c.vin.v].filter(Boolean).join(" · "))}</small></td><td>${pick("tPath", PATHS, c.row.path, true)}</td>${hasVal ? `<td style="font-weight:700;white-space:nowrap">${ve ? dollars(ve.bestCash) + `<small>${esc(ve.verdict === "test" ? "Test→Flip" : ve.verdict)}</small>` : ""}</td>` : ""}<td>${pick("tStage", STAGES, c.row.stage)}</td><td>${esc(c.yard_spot)}</td>${money ? `<td>${asking(c) != null ? dollars(asking(c)) : ""}</td>` : ""}<td>${goodN(c)} of ${c.parts.length}</td><td>${c.need.all.length || "Done"}</td><td>${esc(new Date(c.row.updated_at).toLocaleDateString("en-CA", {month: "short", day: "numeric"}))}</td></tr>`; }).join("")}</tbody></table></div>`;
+    if (L.editor && window.VAL?.ready) return VAL.renderTable(list, pick, PATHS, STAGES, money, asking);
+    if (sortBy) { const k = SORTS[sortBy.col]; list.sort((a, b) => { const x = k(a), y = k(b); return (x < y ? -1 : x > y ? 1 : 0) * sortBy.dir; }); }
+    const heads = Object.keys(SORTS).filter(h => (h !== "Asking" || money) && h !== "Est. Net");
+    return `<div class="twrap"><table class="inv"><thead><tr><th></th>${heads.map(h => `<th aria-sort="${sortBy?.col === h ? (sortBy.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-sort="${h}">${h}</button></th>`).join("")}</tr></thead><tbody>${list.map(c => `<tr data-id="${esc(c.id)}"><td class="tp">${hero(c) ? `<img loading="lazy" src="${img(hero(c), "thumb")}" alt="">` : ""}</td>
+      <td><button type="button" class="tid">${esc(ymm(c))}</button><small>${esc([c.colour, c.plate, c.vin.v].filter(Boolean).join(" · "))}</small></td><td>${pick("tPath", PATHS, c.row.path, true)}</td><td>${pick("tStage", STAGES, c.row.stage)}</td><td>${esc(c.yard_spot)}</td>${money ? `<td>${asking(c) != null ? dollars(asking(c)) : ""}</td>` : ""}<td>${goodN(c)} of ${c.parts.length}</td><td>${c.need.all.length || "Done"}</td><td>${esc(new Date(c.row.updated_at).toLocaleDateString("en-CA", {month: "short", day: "numeric"}))}</td></tr>`).join("")}</tbody></table></div>`;
   };
   L.after = () => {
     window.VAL && VAL.renderHeader();
@@ -557,7 +558,7 @@ window.LIVE = (() => {
       if (error) { $("aErr").textContent = /invalid/i.test(error.message) ? "Wrong email or password." : why(error); $("aGo").disabled = false; } else location.reload();
     };
     document.querySelectorAll("#lView button").forEach(b => { b.onclick = () => setView(b.dataset.v); b.setAttribute("aria-pressed", b.dataset.v === view); });
-    $("lMoreF").onclick = () => { const on = document.body.classList.toggle("allf"); $("lMoreF").setAttribute("aria-expanded", on); $("lMoreF").textContent = on ? "Fewer filters" : "More filters"; };
+    $("lMoreF").onclick = () => { const on = document.body.classList.toggle("allf"); $("lMoreF").setAttribute("aria-expanded", on); $("lMoreF").textContent = on ? "Hide Yard Filters" : (window.VAL?.ready ? "Yard Filters" : "More filters"); };
     $("lSel").onclick = () => setPicked(picked ? null : new Set());
     $("lAll").onclick = () => setPicked(new Set(list.map(c => c.id))); $("lStop").onclick = () => setPicked(null);
     $("bPath").onchange = e => { const v = e.target.value; e.target.value = ""; if (v) bulk(() => ({path: v}), `Set ${v}`); };
@@ -565,10 +566,17 @@ window.LIVE = (() => {
     $("bClear").onclick = () => bulk(() => ({cleared: true}), "Mark cleared to sell");
     $("bSpot").onclick = () => { const v = prompt("Yard spot for these cars:"); if (v?.trim()) bulk(row => ({data: {...row.data, yard_spot: v.trim()}}), `Set spot ${v.trim()}`); };
     grid.addEventListener("click", e => {
+      const vs = e.target.closest("[data-vtsort]"); if (vs) return window.VAL?.handleTableSort(vs.dataset.vtsort);
       const s = e.target.closest("[data-sort]"); if (s) { const col = s.dataset.sort; sortBy = {col, dir: sortBy?.col === col ? -sortBy.dir : 1}; return render(); }
       const el = e.target.closest("[data-id]"); if (!el || e.target.closest("select")) return;
       if (picked) { e.stopImmediatePropagation(); picked.delete(el.dataset.id) || picked.add(el.dataset.id); L.after(); }
-      else if (el.tagName === "TR") open(CARS.find(c => c.id === el.dataset.id));
+      else {
+        const car = CARS.find(c => c.id === el.dataset.id);
+        if (car) {
+          tab = (L.editor && window.VAL?.hasValuation(car.id)) ? "Valuation" : "Overview";
+          if (el.tagName === "TR") open(car);
+        }
+      }
     }, true);
     grid.addEventListener("change", e => { const id = e.target.closest("[data-id]")?.dataset.id; if (id) quick(id, e.target.className === "tPath" ? {path: e.target.value || null} : {stage: e.target.value}, "Saved").then(render); });
     grid.innerHTML = `<div class="empty">Loading cars…</div>`;
@@ -577,7 +585,7 @@ window.LIVE = (() => {
       const {data: {session}} = await sb.auth.getSession();
       setUser(session, session && must(await sb.rpc("am_editor")));
       if (L.editor && $("fSort") && !$("fSort").querySelector('option[value="val"]')) {
-        $("fSort").insertAdjacentHTML("afterbegin", `<option value="val">Sort: highest est. net</option>`);
+        $("fSort").insertAdjacentHTML("afterbegin", `<option value="val">Sort: highest optimal net</option><option value="part">Sort: highest net part-out</option><option value="reuse">Sort: largest duplicate family</option>`);
         $("fSort").value = "val";
       }
       await refresh(); openHash();

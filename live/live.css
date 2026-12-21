@@ -217,6 +217,8 @@ progress{width:100%;height:10px;accent-color:var(--ink)}
 
 /* perfected 5241 card, KPI strip & triage bar (editor-only when valuation tables active) */
 body.has-val #stats{display:none}
+body.has-val:not(.allf) :is(#fPath,#fStage,#fPhoto,#fMake,#fDmg,#fVin,#fSheet,#fBatch):not(.set){display:none}
+body.has-val .bar select{max-width:210px}
 body.has-val main{grid-template-columns:repeat(auto-fill,minmax(370px,1fr));gap:16px}
 @media(max-width:520px){body.has-val main{grid-template-columns:1fr}}
 #valHead{grid-column:1/-1;margin-top:14px}
@@ -229,9 +231,15 @@ body.has-val main{grid-template-columns:repeat(auto-fill,minmax(370px,1fr));gap:
 .val-kpi b{display:block;font-size:21px;font-weight:750;letter-spacing:-.025em;line-height:1.15;font-variant-numeric:tabular-nums}
 .val-kpi span{display:block;font-size:12px;color:var(--mute);margin-top:3px}
 .val-kpi small{display:block;font-size:11.5px;color:var(--good);font-weight:600;margin-top:2px}
-.val-triage{display:flex;gap:6px;flex-wrap:wrap;width:100%;padding-top:4px}
-.val-tpill{border:1px solid var(--line2);background:#fff;border-radius:99px;height:33px;padding:0 12px;cursor:pointer;font-size:12.5px;font-weight:600;color:var(--mute)}
+.val-triage{display:flex;gap:10px;flex-wrap:wrap;align-items:center;width:100%;padding-top:6px;border-top:1px solid var(--line)}
+.val-scope button{height:33px;padding:0 11px;font-size:12.5px;font-weight:650}
+.val-pgroup{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.val-tpill{border:1px solid var(--line2);background:#fff;border-radius:99px;height:32px;padding:0 11px;cursor:pointer;font-size:12.5px;font-weight:600;color:var(--mute)}
 .val-tpill[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.val-tbl th.num,.val-tbl td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.val-tbl th.num button{width:100%;text-align:right}
+.val-tnoph{width:64px;height:48px;background:var(--na-bg);border-radius:7px;display:grid;place-items:center;font-size:10px;color:var(--mute)}
+.val-dec select{max-width:130px;height:34px;font-size:12.5px}
 .card.val-card{border-radius:16px;padding:0}
 .val-ph{aspect-ratio:16/10;background:#1a1a1d;position:relative;overflow:hidden}
 .val-ph img{width:100%;height:100%;object-fit:cover;display:block}

@@ -329,7 +329,9 @@ function render() {
     && (!ph || (ph === "any" ? c.need.all.length : ph === "around" ? c.need.around.length : c.need.all.some(x => x.startsWith(ph) || (ph === "Interior" && x.startsWith("Dash")))))
     && (!q || [c.vin.v, ymm(c), c.decoded.model, c.decoded.trim, c.plate, c.colour, c.spec.engine_code, c.spec.transmission_code, c.yard_spot].join(" ").toLowerCase().includes(q) || window.VAL?.searchHit(c, q)));
   const so = fSort.value, key = c => c.id.replace(/\d+/, n => n.padStart(4, "0"));
-  list.sort(so === "val" ? (a, b) => (window.VAL?.sortScore(b) ?? -1) - (window.VAL?.sortScore(a) ?? -1)
+  list.sort(so === "val" ? (a, b) => (window.VAL?.sortScore(b, "val") ?? -1) - (window.VAL?.sortScore(a, "val") ?? -1)
+    : so === "part" ? (a, b) => (window.VAL?.sortScore(b, "part") ?? -1) - (window.VAL?.sortScore(a, "part") ?? -1)
+    : so === "reuse" ? (a, b) => (window.VAL?.sortScore(b, "reuse") ?? -1) - (window.VAL?.sortScore(a, "reuse") ?? -1)
     : so === "make" ? (a, b) => ymm(a).replace(/^\d{4}(–\d{4}| or newer)? /, "").localeCompare(ymm(b).replace(/^\d{4}(–\d{4}| or newer)? /, ""))
     : so === "new" ? (a, b) => yr(b) - yr(a) : so === "old" ? (a, b) => (yr(a) || 9999) - (yr(b) || 9999)
     : so === "good" ? (a, b) => goodN(b) - goodN(a) : (a, b) => (ph ? !!b.need.around.length - !!a.need.around.length : 0) || key(a).localeCompare(key(b))); // photo lists: missing sides first
@@ -361,7 +363,7 @@ function load(cars) {
 $("stats").onclick = e => { const el = e.target.closest(".stat"); if (!el) return;
   F.forEach(id => $(id).value = base(id)); new URLSearchParams(el.dataset.f).forEach((v, id) => $(id).value = v); render(); };
 [...F, "fSort"].forEach(id => $(id).addEventListener("input", render));
-$("reset").onclick = () => { F.forEach(id => $(id).value = base(id)); render(); };
+$("reset").onclick = () => { F.forEach(id => $(id).value = base(id)); window.VAL?.resetFilters(); render(); };
 grid.addEventListener("click", e => { const el = e.target.closest(".card"); el && open(CARS.find(c => c.id === el.dataset.id)); });
 $("dlg").addEventListener("click", e => { if (e.target.id === "dlg") $("dlg").close(); });
 $("dlg").addEventListener("close", () => history.replaceState(null, "", location.pathname + location.search));
