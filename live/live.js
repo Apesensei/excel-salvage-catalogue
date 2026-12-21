@@ -90,6 +90,7 @@ window.LIVE = (() => {
     if (L.editor) {
       const m = await sb.from("car_money").select("*").limit(1000); money = m.error ? null : new Map(m.data.map(r => [r.car_id, r]));
       if (window.VAL) await VAL.refresh();
+      if (window.LC) await LC.refresh();
     }
     loadedAt = Date.now();
     load(rows.filter(r => !r.removed_at).map(toCar));
@@ -253,11 +254,11 @@ window.LIVE = (() => {
     [n(c => c.row.cleared), "cleared to sell", "fStage=cleared"], [n(c => c.need.around.length), "missing a side", "fPhoto=around"], [n(c => c.vin.check_digit !== "pass"), "VINs to read", "fVin=bad"]]; };
   const SHOT = [["Front", "front"], ["Back", "rear"], ["Left", "left"], ["Right", "right"], ["VIN", "vin"], ["Interior", "interior"], ["Dash", "airbag"], ["Engine", "engine"], ["Odo", "odometer"]];
   const types = v => Object.entries(TYPE).map(([k, t]) => `<option value="${k}"${k === v ? " selected" : ""}>${t}</option>`).join("");
-  const TABS = ["Valuation", "Interchange", "Overview", "Photos", "Damage", "Parts", "To do", "History"];
+  const TABS = ["Valuation", "Lifecycle", "Interchange", "Overview", "Photos", "Damage", "Parts", "To do", "History"];
 
   L.detail = c => {
     const ed = L.editor, r = c.row, ph = c.photos, i = list.indexOf(c), hasV = ed && window.VAL?.hasValuation(c.id);
-    const tabs = TABS.filter(t => ed || !["Valuation", "Interchange", "History"].includes(t)), todo = c.need.all.length + c.ask.length;
+    const tabs = TABS.filter(t => ed || !["Valuation", "Lifecycle", "Interchange", "History"].includes(t)), todo = c.need.all.length + c.ask.length;
     if (!tabs.includes(tab) || (!hasV && (tab === "Valuation" || tab === "Interchange") && !$("dlg").open)) tab = hasV ? "Valuation" : "Overview";
     const n = {"Photos": ph.length, "To do": todo || ""}, sec = (t, html) => `<section role="tabpanel" aria-label="${t}" data-tab="${t}"${t === tab ? "" : " hidden"}>${html}</section>`;
     const boxes = (names, cls) => names.map(x => box(c, F_AT[x], x === "VIN" ? "mono two" : cls)).join("");
@@ -291,12 +292,13 @@ window.LIVE = (() => {
       <div class="box"><h3>Jobs on this car</h3><ul class="jobs" id="lJobs">${c.ask.map(t => job(t)).join("") || "<li class='hint'>Nothing left to do.</li>"}${(c.ask_done || []).map(t => job(t, true)).join("")}</ul>${ed ? `<form class="row" id="lTaskF"><input id="lTask" placeholder="Add a job, like: check for a catalytic converter" aria-label="New job" autocomplete="off"><button class="ib pri">Add</button></form>` : ""}</div>`;
     const history = `<div class="box"><h3>What changed</h3><div id="lHist" class="hint">Loading…</div></div>`;
     const valuation = ed && window.VAL ? VAL.renderValuationTab(c) : "";
+    const lifecycle = ed && window.LC ? LC.renderCarTab(c) : "";
     const interchange = ed && window.VAL ? VAL.renderInterchangeTab(c) : "";
     return `<div class="dh"><button class="ib" id="pCar" aria-label="Previous car" ${i <= 0 ? "disabled" : ""}>&larr;</button>
         <h2 id="dTitle">${esc(ymm(c) || "New car")} <small>${esc(c.decoded.trim || "")}</small></h2>
         <button class="ib" id="nCar" aria-label="Next car" ${i < 0 || i >= list.length - 1 ? "disabled" : ""}>&rarr;</button><button class="ib" id="dClose">Close</button></div>
       <div class="tabs" role="tablist">${tabs.map(t => `<button type="button" role="tab" aria-selected="${t === tab}" data-go="${t}">${t}${n[t] ? ` <em>${n[t]}</em>` : ""}</button>`).join("")}</div>
-      <div class="db live">${sec("Overview", overview)}${ed ? sec("Valuation", valuation) : ""}${ed ? sec("Interchange", interchange) : ""}${sec("Photos", photos)}${sec("Damage", damage)}${sec("Parts", parts)}${sec("To do", jobs)}${ed ? sec("History", history) : ""}</div>`;
+      <div class="db live">${sec("Overview", overview)}${ed ? sec("Valuation", valuation) : ""}${ed ? sec("Lifecycle", lifecycle) : ""}${ed ? sec("Interchange", interchange) : ""}${sec("Photos", photos)}${sec("Damage", damage)}${sec("Parts", parts)}${sec("To do", jobs)}${ed ? sec("History", history) : ""}</div>`;
   };
   const vinLine = c => !c.vin.v ? "VIN not read yet." : c.vin.check_digit === "pass" ? "VIN passes the check." : c.vin.check_digit === "fail" ? "This VIN fails the check: one character is probably wrong." : "This VIN is only partly confirmed.";
   function profit(c) {
@@ -359,6 +361,7 @@ window.LIVE = (() => {
     $("lTaskF").onsubmit = e => { e.preventDefault(); const t = $("lTask").value.trim(); if (!t) return; $("lTask").blur(); saveData(id, d => d.ask = [...(d.ask || []).filter(x => x !== t), t]).then(() => { toast("Job added"); $("lTask")?.focus(); }, err => toast(why(err))); };
     q(".dmg svg").onclick = e => { const k = e.target.dataset.panel, s = k && q(`[data-k="g${PANELS.indexOf(k)}"]`); if (s) { s.scrollIntoView({block: "center", behavior: "smooth"}); s.focus({preventScroll: true}); } };
     window.VAL && VAL.bind(c, dlg);
+    window.LC && LC.bindCarTab(c, dlg);
   };
 
   // Drag to reorder. Mouse: grab the picture. Touch: grab the dots, so the page still scrolls. Keyboard: arrow keys on the dots.
@@ -472,6 +475,7 @@ window.LIVE = (() => {
   };
   L.after = () => {
     window.VAL && VAL.renderHeader();
+    window.LC && LC.renderNav();
     grid.classList.toggle("picking", !!picked);
     grid.querySelectorAll("[data-id]").forEach(el => el.classList.toggle("picked", !!picked?.has(el.dataset.id)));
     $("lBulk").hidden = !picked; if (picked) $("lN").textContent = picked.size ? `${picked.size} selected` : "Tap the cars you want";
@@ -581,6 +585,7 @@ window.LIVE = (() => {
     grid.addEventListener("change", e => { const id = e.target.closest("[data-id]")?.dataset.id; if (id) quick(id, e.target.className === "tPath" ? {path: e.target.value || null} : {stage: e.target.value}, "Saved").then(render); });
     grid.innerHTML = `<div class="empty">Loading cars…</div>`;
     window.VAL && VAL.init({sb, esc, toast, why, redraw, openCar: c => open(c), quick, getCars: () => CARS, isEditor: () => L.editor, hero, img, diagram, render});
+    window.LC && LC.init({sb, esc, toast, why, redraw, openCarTab: (c, t) => { tab = t; open(c); }, getCars: () => CARS, isEditor: () => L.editor, hero, img, render});
     try {
       const {data: {session}} = await sb.auth.getSession();
       setUser(session, session && must(await sb.rpc("am_editor")));
