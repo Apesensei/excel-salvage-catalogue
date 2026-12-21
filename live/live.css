@@ -160,6 +160,11 @@ progress{width:100%;height:10px;accent-color:var(--ink)}
 .val-ab.dn{background:var(--bad-bg);color:var(--bad)}
 .val-ab.fl{background:var(--warn-bg);color:var(--warn)}
 .val-phdr{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.val-pullsum{background:#17171a;color:#fff;border-radius:11px;padding:12px 15px;display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.val-pullsum span{display:block;font-size:11px;opacity:.7;text-transform:uppercase;letter-spacing:.04em}
+.val-pullsum b{font-size:18px;font-weight:750;font-variant-numeric:tabular-nums}
+.val-pullsum b small{font-size:12px;font-weight:500;opacity:.75}
+.val-pullsum b.grn{color:#7de29c}
 .val-plist{display:grid;gap:10px}
 .val-pcard{display:grid;grid-template-columns:24px minmax(200px,1.25fr) minmax(220px,1.35fr) 105px;gap:12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:12px;background:#fff}
 .val-pcard.off{opacity:.52;background:#faf9f6}

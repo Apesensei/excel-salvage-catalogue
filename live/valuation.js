@@ -220,6 +220,28 @@ window.VAL = (() => {
     </div>`;
   }
 
+  function buildSignals(c, e) {
+    const out = [], seen = new Set();
+    const push = (kind, text) => {
+      const k = text.toLowerCase().slice(0, 48);
+      if (text && !seen.has(k)) { seen.add(k); out.push({ kind, text }); }
+    };
+    for (const a of (e.cv.audit_catches || [])) push(a.kind || "fl", a.text);
+    for (const item of e.parts) {
+      const b = item.b, cnt = Number(b.cp_listings_canada || 0), ns = Number(b.cp_ns_local_pin_cad || 0);
+      if (item.hit.kind === "major") push("dn", `${b.part_name}: excluded from pull plan (${item.hit.note}).`);
+      else if (cnt > 0 && cnt <= 30 && item.mid >= 350) push("up", `Scarce in Canada: ${b.part_name} has only ${cnt} priced listings nationwide (NS/Atlantic pin ${CAD(ns)}, CA median ${CAD(b.cp_median_cad)}).`);
+      else if (item.mid >= 1500 && item.selected) push("up", `Anchor Money Assembly: ${b.part_name} targets ${CAD(item.mid)} CAD locally (${b.cp_ns_local_note || cnt + " in CA"}).`);
+      if (cnt >= 100 && ns > 0 && ns <= 250 && !item.selected) push("dn", `Oversupplied locally: ${b.part_name} is ${CAD(ns)} in NS (${cnt} in CA) — leave in chassis unless a buyer calls.`);
+    }
+    if (!c.odometer_km) push("fl", "Odometer unknown (impound): power up cluster with jump pack to read exact km before pricing or pulling drivetrain.");
+    else push("up", `Odometer verified at ${c.odometer_km.toLocaleString("en-CA")} km — use exact mileage to hold top NS Grade A pricing.`);
+    const ab = c.airbags?.v || "Not seen";
+    if (ab === "Deployed") push("dn", "Airbags deployed: kills whole-car flip economics; verify which intact bags remain before parting.");
+    else if (ab === "Not deployed") push("up", "Airbags not deployed: steering wheel & passenger dash airbags remain intact/pullable (or supports Flip Whole).");
+    if (e.reuseCount > 1) push("fl", `${e.reuseCount} duplicate units on your lot share this platform family — stock the cleanest body panels & verify mileage on each.`);
+    return out.slice(0, 7);
+  }
   function buildAd(c, item) {
     const b = item.b;
     const oem = (b.oem_part_number || "Verify stamped OEM #").trim();
@@ -355,14 +377,21 @@ window.VAL = (() => {
             </div>
           </div>
 
-          ${(e.cv.audit_catches && e.cv.audit_catches.length) ? `<div class="box">
-            <h3>Market &amp; Scarcity Signals</h3>
-            <ul class="val-aud">${e.cv.audit_catches.map(a => `<li><span class="val-ab ${a.kind || "fl"}">${a.kind === "up" ? "+ SCARCE" : a.kind === "dn" ? "− SKIP/DMG" : "! CHECK"}</span><span>${esc(a.text)}</span></li>`).join("")}</ul>
-          </div>` : ""}
+          <div class="box">
+            <h3>Yard Audit &amp; Market Signals <small>Live Car-Part scarcity, damage &amp; yard checks</small></h3>
+            <ul class="val-aud">${buildSignals(c, e).map(a => `<li><span class="val-ab ${a.kind}">${a.kind === "up" ? "+ SIGNAL" : a.kind === "dn" ? "− SKIP/DMG" : "! CHECK"}</span><span>${esc(a.text)}</span></li>`).join("")}</ul>
+          </div>
         </div>
       </div>
 
       <div class="box">
+        <div class="val-pullsum">
+          <div><span>Pull Plan Selected</span><b>${e.selCount} / ${e.parts.length} parts</b></div>
+          <div><span>Est. Pull Time</span><b>${e.selHrs.toFixed(1)} hrs <small>(${CAD(e.laborCost)})</small></b></div>
+          <div><span>Selected Gross</span><b>${CAD(e.grossMid)}</b></div>
+          <div><span>12-Mo Recovery (${Math.round(ECON.sellThrough*100)}%)</span><b>${CAD(e.recMid)}</b></div>
+          <div><span>Est. Net After Labor</span><b class="grn">${CAD(e.netDismantle)}</b></div>
+        </div>
         <div class="val-phdr">
           <h3 style="margin:0">Live Car-Part.com Canada Price Bars <small>${e.parts.length} benchmarked assemblies · Halifax NS (B3K 1A1)</small></h3>
           <div class="summary">
