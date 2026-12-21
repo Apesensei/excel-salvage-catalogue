@@ -7,15 +7,16 @@
 <title>Excel Auto Salvage · Yard catalogue</title>
 <style>
 :root{
-  --bg:#f3f2ee;--panel:#fff;--ink:#17171a;--mute:#6d6c68;--faint:#9a9893;--line:#e4e2dc;--line2:#d4d1ca;
-  --good:#23753a;--good-bg:#e3f1e5;--warn:#9a5b00;--warn-bg:#fcefd7;--bad:#b3261e;--bad-bg:#fbe4e1;--info:#1f4e8c;--info-bg:#e5edf8;--na-bg:#ecebe7;
-  --acc:#17171a;--r:14px;--shadow:0 1px 2px rgba(0,0,0,.04),0 4px 14px rgba(0,0,0,.05)
+  --bg:#f4f3ef;--panel:#fff;--ink:#151619;--mute:#5d5c58;--faint:#76746f;--line:#e3e1db;--line2:#cfccc4;
+  --good:#1c6b34;--good-bg:#e2f1e6;--warn:#8f5200;--warn-bg:#fbeed4;--bad:#b0231b;--bad-bg:#fbe3e0;--info:#1a4b8c;--info-bg:#e4edf9;--na-bg:#ebeae5;
+  --acc:#151619;--r:14px;--shadow:0 1px 2px rgba(15,16,20,.04),0 4px 14px rgba(15,16,20,.05)
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
 a{color:var(--info)}
 button{font:inherit;color:inherit}
+:is(button,a,input,select,textarea,[tabindex]):focus-visible{outline:2px solid var(--info);outline-offset:2px}
 .wrap{max-width:1320px;margin:auto;padding:0 20px}
 
 /* header */
@@ -336,10 +337,10 @@ function render() {
     : so === "make" ? (a, b) => ymm(a).replace(/^\d{4}(–\d{4}| or newer)? /, "").localeCompare(ymm(b).replace(/^\d{4}(–\d{4}| or newer)? /, ""))
     : so === "new" ? (a, b) => yr(b) - yr(a) : so === "old" ? (a, b) => (yr(a) || 9999) - (yr(b) || 9999)
     : so === "good" ? (a, b) => goodN(b) - goodN(a) : (a, b) => (ph ? !!b.need.around.length - !!a.need.around.length : 0) || key(a).localeCompare(key(b))); // photo lists: missing sides first
-  grid.innerHTML = list.length && window.LIVE?.table() || (list.length ? list.map(card).join("") : `<div class="empty">No cars match these filters.${window.LIVE && s === "in" ? " Only cars in the sheet are showing: pick “In sheet or not” to look through all of them." : ""}</div>`);
+  grid.innerHTML = list.length && window.LIVE?.table() || (list.length ? list.map(card).join("") : `<div class="empty">No cars match these filters.${window.LIVE && s === "in" ? (document.body.classList.contains("has-val") ? " Only Our Owned cars are showing — switch to “Other Yard” or “All” above to search the rest." : " Only cars in the sheet are showing: pick “In sheet or not” to look through all of them.") : ""}</div>`);
   window.LIVE && LIVE.after();
   $("count").textContent = `${list.length} of ${CARS.length} cars`;
-  const any = F.some(id => $(id).value !== base(id));
+  const any = F.some(id => $(id).value !== base(id)) || Boolean(window.VAL?.hasActiveFilter?.());
   $("reset").classList.toggle("show", any);
   F.slice(1).forEach(id => $(id).classList.toggle("set", !!$(id).value));
   document.querySelectorAll(".stat").forEach(el => { const w = new URLSearchParams(el.dataset.f); el.classList.toggle("on", !!el.dataset.f && F.slice(1).every(id => $(id).value === (w.get(id) ?? base(id)))); });
@@ -366,12 +367,15 @@ $("stats").onclick = e => { const el = e.target.closest(".stat"); if (!el) retur
 [...F, "fSort"].forEach(id => $(id).addEventListener("input", render));
 $("reset").onclick = () => { F.forEach(id => $(id).value = base(id)); window.VAL?.resetFilters(); render(); };
 grid.addEventListener("click", e => { const el = e.target.closest(".card"); el && open(CARS.find(c => c.id === el.dataset.id)); });
+grid.addEventListener("keydown", e => { if (e.key !== "Enter" && e.key !== " ") return; const el = e.target.closest(".card[data-id]"); if (el && el.tagName !== "BUTTON") { e.preventDefault(); el.click(); } });
 $("dlg").addEventListener("click", e => { if (e.target.id === "dlg") $("dlg").close(); });
 $("dlg").addEventListener("close", () => history.replaceState(null, "", location.pathname + location.search));
 document.addEventListener("keydown", e => {
-  if (!$("dlg").open || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
-  if (e.key === "ArrowRight") showPhoto(pi + 1); else if (e.key === "ArrowLeft") showPhoto(pi - 1);
-  else if (e.key === "j") $("nCar").click(); else if (e.key === "k") $("pCar").click();
+  if (!$("dlg").open || document.querySelector("dialog[open]:not(#dlg)") || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  const ov = $("dlg").querySelector('[data-tab="Overview"]');
+  const canPhoto = !ov || !ov.hidden;
+  if (e.key === "ArrowRight" && canPhoto) showPhoto(pi + 1); else if (e.key === "ArrowLeft" && canPhoto) showPhoto(pi - 1);
+  else if (e.key === "j") $("nCar")?.click(); else if (e.key === "k") $("pCar")?.click();
 });
 function openHash() { const h = decodeURIComponent(location.hash.slice(1)), c = h && CARS.find(c => c.id === h); c && open(c, false); }
 if (window.LIVE) { fSheet.value = base("fSheet"); LIVE.start(); } else { load(window.CARS || []); openHash(); }

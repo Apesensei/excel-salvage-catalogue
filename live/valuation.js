@@ -13,6 +13,9 @@ window.VAL = (() => {
   let verdictFilter = "all"; // all | flip | dismantle | crush
   let tierFilter = "all";    // all | A | B | C | dup
   let tSort = { col: "best", dir: -1 };
+  let topEconOpen = null;
+  let modalEconOpen = null;
+  let modalSimOpen = null;
 
   const savedEcon = (() => { try { return JSON.parse(localStorage.valEcon || "{}"); } catch { return {}; } })();
   const ECON = {
@@ -247,7 +250,8 @@ window.VAL = (() => {
   }
   function buildAd(c, item) {
     const b = item.b;
-    const oem = (b.oem_part_number || "Verify stamped OEM #").trim();
+    const rawOem = typeof b.oem_part_number === "string" ? b.oem_part_number : "";
+    const oem = (rawOem || "Verify stamped OEM #").trim();
     const fits = (b.fits_models && b.fits_models.length ? b.fits_models : [ymmSafe(c)]).join(", ");
     const shortN = b.part_name.replace(/\s*\([^)]*\)/g, "").trim();
     const title = `OEM ${shortN} (${oem}) — Fits ${fits} | Halifax NS`;
@@ -281,9 +285,9 @@ window.VAL = (() => {
     if (fam && fam.label.toLowerCase().includes(q)) return true;
     const bs = benchmarks.get(cv.family_id) || [];
     return bs.some(b =>
-      (b.part_name || "").toLowerCase().includes(q) ||
-      (b.oem_part_number || "").toLowerCase().includes(q) ||
-      (b.fits_models || []).some(m => m.toLowerCase().includes(q))
+      String(b.part_name || "").toLowerCase().includes(q) ||
+      String(b.oem_part_number || "").toLowerCase().includes(q) ||
+      (b.fits_models || []).some(m => String(m).toLowerCase().includes(q))
     );
   }
 
@@ -295,7 +299,7 @@ window.VAL = (() => {
     const hits = [];
     for (const item of e.parts) {
       const m = (item.b.fits_models || []).find(f => f.toLowerCase().includes(q));
-      if (m || (item.b.oem_part_number || "").toLowerCase().includes(q)) {
+      if (m || String(item.b.oem_part_number || "").toLowerCase().includes(q)) {
         hits.push({ part: item.b.part_name.split("(")[0].trim(), fit: m || item.b.oem_part_number, price: item.mid });
       }
     }
@@ -322,6 +326,10 @@ window.VAL = (() => {
   function resetFilters() {
     verdictFilter = "all";
     tierFilter = "all";
+  }
+
+  function hasActiveFilter() {
+    return verdictFilter !== "all" || tierFilter !== "all";
   }
 
   function sortScore(c, mode = "val") {
@@ -507,7 +515,8 @@ window.VAL = (() => {
       document.getElementById("stats")?.insertAdjacentElement("afterend", head);
     }
     const isMob = window.innerWidth <= 700;
-    const econSummary = `Assumptions: ${Math.round(ECON.sellThrough*100)}% sell · $${ECON.laborRate}/h · $${ECON.scrapPerTonne}/t · +${CAD(ECON.flipHurdle)} flip`;
+    const isTopEconOpen = !isMob || Boolean(topEconOpen);
+    const fmtEconSummary = () => `Assumptions: ${Math.round(ECON.sellThrough*100)}% sell · $${ECON.laborRate}/h · $${ECON.scrapPerTonne}/t · +${CAD(ECON.flipHurdle)} flip`;
     head.innerHTML = `
       <div class="val-kpis">
         <button type="button" class="val-kpi acc ${verdictFilter==="all" && tierFilter==="all"?"on":""}" data-vtf="all"><b>${CAD(totalBase)}</b><span>Verified Salvage (${evals.length})</span><small>${CAD(totalScrap)} scrap floor</small></button>
@@ -516,8 +525,8 @@ window.VAL = (() => {
         <button type="button" class="val-kpi ${verdictFilter==="crush"?"on":""}" data-vtf="crush"><b>${crushCnt} <small style="display:inline;color:var(--mute)">cars</small></b><span>Crush Floor</span><small>Save bay hours</small></button>
         <button type="button" class="val-kpi ${tierFilter==="dup"?"on":""}" data-vtier="dup"><b>${totalBench} Live</b><span>Car-Part Comps</span><small>${families.size} families · ${dupCnt} dups</small></button>
       </div>
-      <details class="val-econ-wrap" ${isMob ? "" : "open"}>
-        <summary class="val-econ-sum"><span>${econSummary}</span><em>Adjust ▾</em></summary>
+      <details class="val-econ-wrap" id="vTopEconDet" ${isTopEconOpen ? "open" : ""}>
+        <summary class="val-econ-sum"><span id="vTopEconSum">${fmtEconSummary()}</span><em>Adjust ▾</em></summary>
         <div class="val-econ">
           <span class="val-et">Halifax Live Assumptions</span>
           <label>Sell-Through <input id="vTopSell" type="range" min="35" max="85" step="5" value="${Math.round(ECON.sellThrough*100)}"> <b>${Math.round(ECON.sellThrough*100)}%</b></label>
@@ -529,6 +538,8 @@ window.VAL = (() => {
         </div>
       </details>
     `;
+    const topDet = document.getElementById("vTopEconDet");
+    if (topDet) topDet.ontoggle = () => { topEconOpen = topDet.open; };
     head.querySelectorAll("[data-vtf]").forEach(b => b.onclick = () => {
       verdictFilter = b.dataset.vtf;
       if (verdictFilter === "all") tierFilter = "all";
@@ -540,11 +551,20 @@ window.VAL = (() => {
       const fs = document.getElementById("fSheet"); if (fs) fs.value = "in";
       ctx.render();
     });
-    const wire = (id, fn) => { const el = document.getElementById(id); if (el) el.oninput = ev => { fn(+ev.target.value); saveEconLocal(); ctx.render(); }; };
-    wire("vTopSell", v => ECON.sellThrough = v / 100);
-    wire("vTopLab", v => ECON.laborRate = v);
-    wire("vTopScr", v => ECON.scrapPerTonne = v);
-    wire("vTopHurd", v => ECON.flipHurdle = v);
+    const wire = (id, fn, fmt) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.oninput = ev => {
+        const v = +ev.target.value; fn(v);
+        const b = el.nextElementSibling; if (b) b.textContent = fmt(v);
+        const sumEl = document.getElementById("vTopEconSum"); if (sumEl) sumEl.textContent = fmtEconSummary();
+      };
+      el.onchange = () => { saveEconLocal(); ctx.render(); };
+    };
+    wire("vTopSell", v => ECON.sellThrough = v / 100, v => v + "%");
+    wire("vTopLab", v => ECON.laborRate = v, v => "$" + v + "/hr");
+    wire("vTopScr", v => ECON.scrapPerTonne = v, v => "$" + v + "/t");
+    wire("vTopHurd", v => ECON.flipHurdle = v, v => "+" + CAD(v));
     const rst = document.getElementById("vTopReset");
     if (rst) rst.onclick = () => { ECON.sellThrough = 0.60; ECON.laborRate = 45; ECON.scrapPerTonne = 220; ECON.flipHurdle = 3000; saveEconLocal(); ctx.render(); };
 
@@ -607,16 +627,19 @@ window.VAL = (() => {
     ];
 
     const isMob = window.innerWidth <= 700;
+    const isModEconOpen = !isMob || Boolean(modalEconOpen);
+    const isModSimOpen = !isMob || Boolean(modalSimOpen);
     const econTxt = `Assumptions: ${Math.round(ECON.sellThrough*100)}% · $${ECON.laborRate}/h · $${ECON.scrapPerTonne}/t · +${CAD(ECON.flipHurdle)} flip`;
     return `
-      <details class="val-econ-wrap" ${isMob ? "" : "open"}>
-        <summary class="val-econ-sum"><span>${econTxt}</span><em>Adjust ▾</em></summary>
+      <details class="val-econ-wrap" id="vModEconDet" ${isModEconOpen ? "open" : ""}>
+        <summary class="val-econ-sum"><span id="vModEconSum">${econTxt}</span><em>Adjust ▾</em></summary>
         <div class="val-econ">
           <span class="val-et">Halifax Assumptions</span>
           <label>Sell-Through <input id="vSlSell" type="range" min="35" max="85" step="5" value="${Math.round(ECON.sellThrough*100)}"> <b>${Math.round(ECON.sellThrough*100)}%</b></label>
           <label>Labor <input id="vSlLab" type="range" min="0" max="85" step="5" value="${ECON.laborRate}"> <b>$${ECON.laborRate}/hr</b></label>
           <label>Scrap <input id="vSlScr" type="range" min="160" max="320" step="10" value="${ECON.scrapPerTonne}"> <b>$${ECON.scrapPerTonne}/t</b></label>
           <label>Flip Hurdle <input id="vSlHurd" type="range" min="1000" max="5000" step="500" value="${ECON.flipHurdle}"> <b>+${CAD(ECON.flipHurdle)}</b></label>
+          <button type="button" class="ib" id="vModReset" style="height:30px;font-size:12px;padding:0 10px">Reset</button>
         </div>
       </details>
 
@@ -635,7 +658,7 @@ window.VAL = (() => {
             </div>
             <button type="button" class="ib pri val-applybtn" id="vApplyPath" style="margin-top:8px">Apply “${esc(e.recLivePath)}” to Car Path</button>
 
-            <details class="val-sim" ${isMob ? "" : "open"}>
+            <details class="val-sim" id="vModSimDet" ${isModSimOpen ? "open" : ""}>
               <summary class="val-simt"><span>Yard Diagnostic Simulator (Saves live)</span><em>Toggle ▾</em></summary>
               <div class="val-simbody">
                 ${simCtrls.map(([k, lbl, opts]) => `
@@ -661,7 +684,7 @@ window.VAL = (() => {
         </div>
 
         <div>
-          <div class="box">
+          <div class="box val-e3box">
             <h3>3-Way Cash Comparison (Halifax CAD)</h3>
             <div class="val-e3">
               <div class="val-ec ${e.verdict === "crush" ? "win" : ""}">
@@ -708,28 +731,33 @@ window.VAL = (() => {
         <div class="val-plist">
           ${rows.map(item => {
             const b = item.b, ad = buildAd(c, item), isOpen = openAds.has(b.id);
-            const scarce = (b.cp_listings_canada || 0) <= 25 ? `<em class="val-sc">SCARCE: ${b.cp_listings_canada} IN CA</em>` : `<em class="val-cnt">${b.cp_listings_canada} in CA</em>`;
+            const scarce = (b.cp_listings_canada || 0) <= 25 ? `<em class="val-sc">SCARCE · ${b.cp_listings_canada} IN CA</em>` : `<em class="val-cnt">${b.cp_listings_canada} in CA</em>`;
             return `<div class="val-pcard ${item.selected ? "" : "off"}">
-              <input type="checkbox" class="val-pchk" data-vpchk="${esc(b.part_key)}" ${item.selected ? "checked" : ""} aria-label="Include ${esc(b.part_name)}">
-              <div class="val-pinfo">
-                <div class="val-phead-m">
-                  <div class="val-pname">${esc(b.part_name)}</div>
-                  <div class="val-ptgt-m">${CAD(item.mid)}</div>
-                </div>
-                <div class="summary" style="margin-top:4px">
-                  <span class="chip path">${PULL_LABEL[b.pull_priority] || b.pull_priority}</span>
-                  <span class="chip good">Live Car-Part</span>
-                  <span class="chip ${item.grade.startsWith("A") ? "good" : item.grade.startsWith("D") || item.grade.includes("Core") ? "bad" : "info"}">${esc(item.grade)}</span>
-                  <span class="chip">${item.hrs}h</span>
-                </div>
-                <div class="val-fits"><b>${b.cross_model ? "Fits:" : "Model:"}</b> ${(b.fits_models || []).map(m => `<span>${esc(m)}</span>`).join("")}</div>
-                <div class="val-pacts">
-                  <button type="button" class="val-adbtn" data-vad="${b.id}">${isOpen ? "Hide OEM &amp; Ad" : "OEM # &amp; Ad Copy ▾"}</button>
-                  <span class="mono" style="font-size:11.5px;color:var(--mute)">OEM: ${esc(ad.oem)}</span>
+              <div class="val-ptop">
+                <input type="checkbox" class="val-pchk" data-vpchk="${esc(b.part_key)}" ${item.selected ? "checked" : ""} aria-label="Include ${esc(b.part_name)}">
+                <div class="val-pinfo">
+                  <div class="val-phead-m">
+                    <div class="val-pname">${esc(b.part_name)}</div>
+                    <div class="val-ptgt-m"><b>${CAD(item.mid)}</b><span>${esc(item.grade)} · ${item.hrs}h</span></div>
+                  </div>
+                  <div class="val-pmeta">
+                    <span class="chip path">${PULL_LABEL[b.pull_priority] || b.pull_priority}</span>
+                    <span class="chip good val-hide-m">Live Car-Part</span>
+                    <span class="chip ${item.grade.startsWith("A") ? "good" : item.grade.startsWith("D") || item.grade.includes("Core") ? "bad" : "info"} val-hide-m">${esc(item.grade)}</span>
+                    <span class="chip val-hide-m">${item.hrs}h</span>
+                    ${(b.cp_listings_canada || 0) <= 25 ? `<span class="chip warn">Scarce: ${b.cp_listings_canada} in CA</span>` : `<span class="chip val-only-m">${b.cp_listings_canada} in CA</span>`}
+                  </div>
                 </div>
               </div>
               <div class="val-pbar-col">${barHTML(Number(b.cp_low_cad||0), Number(b.cp_median_cad||0), Number(b.cp_high_cad||0), Number(b.cp_ns_local_pin_cad||0), `<b>NS Local:</b> ${esc(b.cp_ns_local_note || "")}`, scarce)}</div>
               <div class="val-ptgt"><b>${CAD(item.mid)}</b><span>${CAD(item.lo)} – ${CAD(item.hi)}</span><em>${esc(b.demand_est)} demand</em></div>
+              <div class="val-pfoot">
+                <div class="val-fits"><b>${b.cross_model ? "Fits:" : "Model:"}</b> ${(b.fits_models || []).map(m => `<span>${esc(m)}</span>`).join("")}</div>
+                <div class="val-pacts">
+                  <span class="mono val-oemtag">OEM: ${esc(ad.oem)}</span>
+                  <button type="button" class="val-adbtn" data-vad="${b.id}">${isOpen ? "Hide Ad ▴" : "OEM # &amp; Ad ▾"}</button>
+                </div>
+              </div>
               ${isOpen ? `<div class="val-drawer">
                 <div class="val-dtop">
                   <label>Stamped OEM # (saves to DB): <input data-voem="${b.id}" value="${esc(b.oem_part_number || "")}" placeholder="Type stamped part #"></label>
@@ -789,12 +817,29 @@ window.VAL = (() => {
   function bind(c, dlg) {
     if (!ctx?.isEditor()) return;
     const sb = ctx.sb;
-    // Live assumptions sliders
-    const wireSl = (id, fn) => { const el = dlg.querySelector("#" + id); if (el) el.oninput = ev => { fn(+ev.target.value); saveEconLocal(); ctx.redraw(c); }; };
-    wireSl("vSlSell", v => ECON.sellThrough = v / 100);
-    wireSl("vSlLab", v => ECON.laborRate = v);
-    wireSl("vSlScr", v => ECON.scrapPerTonne = v);
-    wireSl("vSlHurd", v => ECON.flipHurdle = v);
+    // Persist mobile accordion state across redraws so tapping simulator or sliders never snaps shut
+    const modEconDet = dlg.querySelector("#vModEconDet");
+    if (modEconDet) modEconDet.ontoggle = () => { modalEconOpen = modEconDet.open; };
+    const modSimDet = dlg.querySelector("#vModSimDet");
+    if (modSimDet) modSimDet.ontoggle = () => { modalSimOpen = modSimDet.open; };
+    const fmtModEcon = () => `Assumptions: ${Math.round(ECON.sellThrough*100)}% · $${ECON.laborRate}/h · $${ECON.scrapPerTonne}/t · +${CAD(ECON.flipHurdle)} flip`;
+    // Live assumptions sliders — smooth live readout on drag, re-render on release so iPhone thumb never drops!
+    const wireSl = (id, fn, fmt) => {
+      const el = dlg.querySelector("#" + id);
+      if (!el) return;
+      el.oninput = ev => {
+        const v = +ev.target.value; fn(v);
+        const b = el.nextElementSibling; if (b) b.textContent = fmt(v);
+        const s = dlg.querySelector("#vModEconSum"); if (s) s.textContent = fmtModEcon();
+      };
+      el.onchange = () => { saveEconLocal(); ctx.redraw(c); };
+    };
+    wireSl("vSlSell", v => ECON.sellThrough = v / 100, v => v + "%");
+    wireSl("vSlLab", v => ECON.laborRate = v, v => "$" + v + "/hr");
+    wireSl("vSlScr", v => ECON.scrapPerTonne = v, v => "$" + v + "/t");
+    wireSl("vSlHurd", v => ECON.flipHurdle = v, v => "+" + CAD(v));
+    const modRst = dlg.querySelector("#vModReset");
+    if (modRst) modRst.onclick = () => { ECON.sellThrough = 0.60; ECON.laborRate = 45; ECON.scrapPerTonne = 220; ECON.flipHurdle = 3000; saveEconLocal(); ctx.redraw(c); };
 
     // Apply recommended path button
     const ap = dlg.querySelector("#vApplyPath");
@@ -823,6 +868,24 @@ window.VAL = (() => {
     // Part filter pills, Ad drawers, Save OEM #, Copy Ad, Jump to sibling car
     dlg.querySelectorAll("[data-vpf]").forEach(b => b.onclick = () => { partFilter = b.dataset.vpf; ctx.redraw(c); });
     dlg.querySelectorAll("[data-vad]").forEach(b => b.onclick = () => { const id = +b.dataset.vad; openAds.has(id) ? openAds.delete(id) : openAds.add(id); ctx.redraw(c); });
+    // Live Ad preview update while typing Stamped OEM #
+    dlg.querySelectorAll("[data-voem]").forEach(inp => inp.oninput = () => {
+      const bid = +inp.dataset.voem;
+      const e = evalCar(c);
+      const item = e?.parts.find(x => x.b.id === bid);
+      if (!item) return;
+      const prevOem = item.b.oem_part_number;
+      item.b.oem_part_number = inp.value.trim();
+      const ad = buildAd(c, item);
+      item.b.oem_part_number = prevOem;
+      const dr = inp.closest(".val-drawer");
+      if (dr) {
+        const bEl = dr.querySelector(".val-adprev b"), preEl = dr.querySelector(".val-adprev pre"), aEl = dr.querySelector("a.ib");
+        if (bEl) bEl.textContent = ad.title;
+        if (preEl) preEl.textContent = ad.body;
+        if (aEl) aEl.href = ad.catUrl;
+      }
+    });
     dlg.querySelectorAll("[data-vsaveoem]").forEach(b => b.onclick = async () => {
       const bid = +b.dataset.vsaveoem;
       const inp = dlg.querySelector(`[data-voem="${bid}"]`);
@@ -880,5 +943,5 @@ window.VAL = (() => {
     return !error && data?.length ? data[0] : null;
   }
 
-  return { init, refresh, get ready() { return ready; }, hasValuation, evalCar, chips, card, match, resetFilters, renderHeader, renderTable, handleTableSort, searchHit, sortScore, renderValuationTab, renderInterchangeTab, bind, checkNewCarFamily };
+  return { init, refresh, get ready() { return ready; }, hasValuation, evalCar, chips, card, match, resetFilters, hasActiveFilter, renderHeader, renderTable, handleTableSort, searchHit, sortScore, renderValuationTab, renderInterchangeTab, bind, checkNewCarFamily };
 })();

@@ -161,7 +161,7 @@ window.LC = (() => {
     const ok = await saveLifecycle(carId, patch);
     if (ok) {
       ctx.toast(`Moved to ${STAGE_MAP[nextStage]?.short || nextStage}`);
-      renderWorkspace();
+      renderNav();
       ctx.render();
     }
   }
@@ -232,6 +232,98 @@ window.LC = (() => {
     renderWorkspace();
   }
 
+  function renderPipelineResults(host, cars) {
+    const esc = ctx.esc;
+    const q = lcSearch.trim().toLowerCase();
+    const order = { dismantling:0, recon_repair:1, ready_for_sale:2, stripped_stocked:3, crush_queued:4, in_yard:5, closed_sold:6, crushed:7 };
+    const list = cars.filter(c => {
+      const m = metrics(c);
+      if (stageFilter !== "all" && m.st.lifecycle_stage !== stageFilter) return false;
+      if (q) {
+        const hay = [c.id, ymmSafe(c), c.vin?.v, m.st.bay_or_spot, m.st.shop_notes, ...m.cp.map(p => p.part_name + " " + p.oem_part_number + " " + p.warehouse_bin + " " + p.fits_models.join(" "))].join(" ").toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).sort((a, b) => (order[getState(a).lifecycle_stage] - order[getState(b).lifecycle_stage]) || (metrics(b).estBest - metrics(a).estBest));
+
+    const bodyEl = host.querySelector("#lcBody");
+    if (!bodyEl) return;
+    if (pipeView === "kanban") {
+      const cols = ["in_yard","dismantling","stripped_stocked","recon_repair","ready_for_sale","crush_queued"];
+      bodyEl.innerHTML = `<div class="lc-kanban">${cols.map(sid => {
+        const items = list.filter(c => getState(c).lifecycle_stage === sid);
+        return `<div class="lc-kcol"><div class="lc-khead"><span class="lc-sbadge st-${sid}">${STAGE_MAP[sid].short}</span><em>${items.length}</em></div>
+          ${items.slice(0, sid === "in_yard" ? 16 : 50).map(c => {
+            const m = metrics(c);
+            return `<div class="lc-kcard" tabindex="0" role="button" data-lcopen="${esc(c.id)}"><b>${esc(c.id)} · ${esc(ymmSafe(c))}</b><small>${esc(m.progLabel)}</small>
+              <div class="lc-ptrack"><div class="lc-pfill ${sid==="recon_repair"||sid==="ready_for_sale"?"recon":sid==="crush_queued"?"crush":"work"}" style="width:${m.progPct}%"></div></div>
+              <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:700"><span style="color:var(--good)">Net ${CAD(m.realizedCash)}</span><span style="color:var(--info)">Est ${CAD(m.estBest)}</span></div></div>`;
+          }).join("")}
+          ${sid==="in_yard" && items.length > 16 ? `<small style="text-align:center;color:var(--mute)">+${items.length-16} more (use Cards/Table)</small>` : ""}</div>`;
+      }).join("")}</div>`;
+    } else if (pipeView === "table") {
+      bodyEl.innerHTML = `<div class="twrap"><table class="inv val-tbl"><thead><tr><th>Vehicle</th><th>Lifecycle Stage</th><th>Progress</th><th>Pulled / Stock / Sold</th><th class="num">In Stock</th><th class="num">Realized</th><th class="num">Est. Best</th><th>Set Stage</th></tr></thead>
+        <tbody>${list.map(c => {
+          const m = metrics(c);
+          return `<tr data-lcopen="${esc(c.id)}"><td><b>${esc(c.id)} · ${esc(ymmSafe(c))}</b><small>Rec: ${esc(m.recPath)}</small></td>
+            <td><span class="lc-sbadge st-${m.st.lifecycle_stage}">${STAGE_MAP[m.st.lifecycle_stage].short}</span></td>
+            <td style="min-width:130px"><small>${esc(m.progLabel)}</small><div class="lc-ptrack" style="margin-top:3px"><div class="lc-pfill work" style="width:${m.progPct}%"></div></div></td>
+            <td><b>${m.pulled.length}</b> / <b>${m.stocked.length}</b> / <b style="color:var(--good)">${m.sold.length}</b></td>
+            <td class="num">${CAD(m.stockedValue)}</td><td class="num" style="color:var(--good)"><b>${CAD(m.realizedCash)}</b></td><td class="num">${CAD(m.estBest)}</td>
+            <td onclick="event.stopPropagation()"><select class="lc-qsel" aria-label="Lifecycle stage for ${esc(c.id)}" data-lcstage="${esc(c.id)}">${STAGES.map(s => `<option value="${s.id}" ${s.id===m.st.lifecycle_stage?"selected":""}>${s.short}</option>`).join("")}</select></td></tr>`;
+        }).join("")}</tbody></table></div>`;
+    } else {
+      bodyEl.innerHTML = `<div class="lc-grid">${list.map(c => {
+        const m = metrics(c), h = ctx.hero(c), src = h ? ctx.img(h, "thumb") : "";
+        const soldPct = Math.round(m.sold.length / m.total * 100), stockPct = Math.round(m.stocked.length / m.total * 100);
+        return `<article class="lc-card" tabindex="0" role="button" aria-label="${esc(c.id)} ${esc(ymmSafe(c))}" data-lcopen="${esc(c.id)}">
+          <div class="lc-ctop">
+            <div class="lc-cth">${src ? `<img loading="lazy" src="${src}" alt="">` : ""}<span>${esc(c.id)}</span></div>
+            <div class="lc-cinf"><div class="lc-ctit">${esc(ymmSafe(c))}</div><div class="lc-csub">${esc(c.decoded?.trim || "")}${m.st.bay_or_spot ? " · " + esc(m.st.bay_or_spot) : ""}</div>
+              <div class="summary" style="margin-top:5px"><span class="lc-sbadge st-${m.st.lifecycle_stage}">${STAGE_MAP[m.st.lifecycle_stage].short}</span><span class="chip">Rec: ${esc(m.recPath)}</span></div>
+            </div>
+          </div>
+          <div class="lc-cprog"><div class="lc-phead"><span>${esc(m.progLabel)}</span><b>${m.progPct}%</b></div>
+            <div class="lc-ptrack">${["dismantling","stripped_stocked"].includes(m.st.lifecycle_stage) ? `<div class="lc-pfill sold" style="width:${soldPct}%"></div><div class="lc-pfill stock" style="width:${stockPct}%"></div>` : `<div class="lc-pfill ${m.st.lifecycle_stage==="recon_repair"||m.st.lifecycle_stage==="ready_for_sale"?"recon":m.st.lifecycle_stage==="crush_queued"||m.st.lifecycle_stage==="crushed"?"crush":"sold"}" style="width:${m.progPct}%"></div>`}</div>
+          </div>
+          <div class="lc-cmets"><div><span>Realized</span><b style="color:${m.realizedCash>0?"var(--good)":"var(--ink)"}">${CAD(m.realizedCash)}</b></div><div><span>In Stock</span><b>${CAD(m.stockedValue)}</b></div><div><span>Est. Best</span><b>${CAD(m.estBest)}</b></div></div>
+          <div class="lc-cact" onclick="event.stopPropagation()"><span>${m.pulled.length} pulled · ${m.sold.length} sold</span>
+            <select class="lc-qsel" aria-label="Lifecycle stage for ${esc(c.id)}" data-lcstage="${esc(c.id)}">${STAGES.map(s => `<option value="${s.id}" ${s.id===m.st.lifecycle_stage?"selected":""}>${s.short}</option>`).join("")}</select>
+          </div></article>`;
+      }).join("")}</div>`;
+    }
+    bodyEl.querySelectorAll("[data-lcstage]").forEach(s => s.onchange = () => setStage(s.dataset.lcstage, s.value));
+    bodyEl.querySelectorAll("[data-lcopen]").forEach(el => {
+      el.onclick = () => openCarLifecycle(el.dataset.lcopen);
+      el.onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && !e.target.closest("select,input,button")) { e.preventDefault(); openCarLifecycle(el.dataset.lcopen); } };
+    });
+  }
+
+  function renderWarehouseResults(host, parts) {
+    const esc = ctx.esc;
+    const q = lcSearch.trim().toLowerCase();
+    const rows = parts.filter(p => {
+      if (partFilter === "active" && !["pulled","in_stock","listed"].includes(p.part_status)) return false;
+      else if (partFilter !== "all" && partFilter !== "active" && p.part_status !== partFilter) return false;
+      if (q) return [p.sku, p.car_id, p.carLabel, p.part_name, p.oem_part_number, p.warehouse_bin, ...p.fits_models].join(" ").toLowerCase().includes(q);
+      return true;
+    }).sort((a, b) => b.ask_cad - a.ask_cad);
+    const bodyEl = host.querySelector("#lcBody");
+    if (!bodyEl) return;
+    bodyEl.innerHTML = rows.length ? `<div class="twrap lc-ptwrap"><table class="inv val-tbl lc-ptbl"><thead><tr><th>SKU &amp; Part</th><th>Donor &amp; Fits</th><th>OEM #</th><th>Bin / Shelf</th><th>Status</th><th class="num">Ask / Sold</th><th>Action</th></tr></thead>
+      <tbody>${rows.slice(0, 120).map(p => `<tr>
+        <td class="lc-pt-head"><div class="lc-pt-title"><span class="mono" style="font-size:11px;color:var(--mute)">${esc(p.sku)}</span><div style="font-weight:700">${esc(p.part_name)}</div></div><div class="lc-pt-mprice">${p.part_status==="sold" ? `<b style="color:var(--good)">${CAD(p.sold_cad)}</b>` : `<b>${CAD(p.ask_cad)}</b>`}</div></td>
+        <td class="lc-pt-donor"><button type="button" class="ib" style="height:28px;font-size:11.5px;padding:0 8px;margin-bottom:4px" data-lcopen="${esc(p.car_id)}">${esc(p.car_id)} · ${esc(p.carLabel)}</button>
+          <div class="val-icm">${p.fits_models.slice(0,3).map(f => `<span class="cross" style="font-size:10.5px">${esc(f)}</span>`).join("")}</div></td>
+        <td class="lc-pt-oem" data-lbl="OEM #"><input class="lc-in" data-lcoem="${esc(p.car_id)}::${esc(p.part_key)}" value="${esc(p.oem_part_number)}" placeholder="OEM #"></td>
+        <td class="lc-pt-bin" data-lbl="Bin"><input class="lc-in sm" data-lcbin="${esc(p.car_id)}::${esc(p.part_key)}" value="${esc(p.warehouse_bin)}" placeholder="Bin"></td>
+        <td class="lc-pt-st"><select class="lc-qsel" aria-label="Part status for ${esc(p.part_name)}" data-lcpst="${esc(p.car_id)}::${esc(p.part_key)}">${PART_STATUSES.map(st => `<option value="${st.id}" ${st.id===p.part_status?"selected":""}>${st.label}</option>`).join("")}</select></td>
+        <td class="num lc-pt-dprice">${p.part_status==="sold" ? `<b style="color:var(--good)">${CAD(p.sold_cad)}</b><small>${esc(p.sold_channel)}</small>` : `<b>${CAD(p.ask_cad)}</b>`}</td>
+        <td class="lc-pt-act">${p.part_status!=="sold" ? `<button type="button" class="ib pri" style="height:32px;font-size:12px;padding:0 10px" data-lcsell="${esc(p.car_id)}::${esc(p.part_key)}">Log Sale</button>` : `<span class="chip good">Sold ✓</span>`}</td>
+      </tr>`).join("")}</tbody></table></div>` : `<div class="box" style="text-align:center;color:var(--mute);padding:32px">No parts in this bucket yet. Pull parts from any car (or switch filter to <b>Still On Car</b>) to stock your warehouse!</div>`;
+    bindPartControls(bodyEl, parts);
+  }
+
   function renderWorkspace() {
     const isLc = workspace !== "catalog" && ctx?.isEditor() && window.VAL?.ready;
     document.body.classList.toggle("lc-mode", isLc);
@@ -276,121 +368,46 @@ window.LC = (() => {
     if (workspace === "pipeline") {
       const counts = Object.fromEntries(STAGES.map(s => [s.id, 0]));
       cars.forEach(c => counts[getState(c).lifecycle_stage]++);
-      const q = lcSearch.trim().toLowerCase();
-      const order = { dismantling:0, recon_repair:1, ready_for_sale:2, stripped_stocked:3, crush_queued:4, in_yard:5, closed_sold:6, crushed:7 };
-      const list = cars.filter(c => {
-        const m = metrics(c);
-        if (stageFilter !== "all" && m.st.lifecycle_stage !== stageFilter) return false;
-        if (q) {
-          const hay = [c.id, ymmSafe(c), c.vin?.v, m.st.bay_or_spot, m.st.shop_notes, ...m.cp.map(p => p.part_name + " " + p.oem_part_number + " " + p.warehouse_bin + " " + p.fits_models.join(" "))].join(" ").toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      }).sort((a, b) => (order[getState(a).lifecycle_stage] - order[getState(b).lifecycle_stage]) || (metrics(b).estBest - metrics(a).estBest));
-
-      let bodyHTML = "";
-      if (pipeView === "kanban") {
-        const cols = ["in_yard","dismantling","stripped_stocked","recon_repair","ready_for_sale","crush_queued"];
-        bodyHTML = `<div class="lc-kanban">${cols.map(sid => {
-          const items = list.filter(c => getState(c).lifecycle_stage === sid);
-          return `<div class="lc-kcol"><div class="lc-khead"><span class="lc-sbadge st-${sid}">${STAGE_MAP[sid].short}</span><em>${items.length}</em></div>
-            ${items.slice(0, sid === "in_yard" ? 16 : 50).map(c => {
-              const m = metrics(c);
-              return `<div class="lc-kcard" data-lcopen="${esc(c.id)}"><b>${esc(c.id)} · ${esc(ymmSafe(c))}</b><small>${esc(m.progLabel)}</small>
-                <div class="lc-ptrack"><div class="lc-pfill ${sid==="recon_repair"||sid==="ready_for_sale"?"recon":sid==="crush_queued"?"crush":"work"}" style="width:${m.progPct}%"></div></div>
-                <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:700"><span style="color:var(--good)">Net ${CAD(m.realizedCash)}</span><span style="color:var(--info)">Est ${CAD(m.estBest)}</span></div></div>`;
-            }).join("")}
-            ${sid==="in_yard" && items.length > 16 ? `<small style="text-align:center;color:var(--mute)">+${items.length-16} more (use Cards/Table)</small>` : ""}</div>`;
-        }).join("")}</div>`;
-      } else if (pipeView === "table") {
-        bodyHTML = `<div class="twrap"><table class="inv val-tbl"><thead><tr><th>Vehicle</th><th>Lifecycle Stage</th><th>Progress</th><th>Pulled / Stock / Sold</th><th class="num">In Stock</th><th class="num">Realized</th><th class="num">Est. Best</th><th>Set Stage</th></tr></thead>
-          <tbody>${list.map(c => {
-            const m = metrics(c);
-            return `<tr data-lcopen="${esc(c.id)}"><td><b>${esc(c.id)} · ${esc(ymmSafe(c))}</b><small>Rec: ${esc(m.recPath)}</small></td>
-              <td><span class="lc-sbadge st-${m.st.lifecycle_stage}">${STAGE_MAP[m.st.lifecycle_stage].short}</span></td>
-              <td style="min-width:130px"><small>${esc(m.progLabel)}</small><div class="lc-ptrack" style="margin-top:3px"><div class="lc-pfill work" style="width:${m.progPct}%"></div></div></td>
-              <td><b>${m.pulled.length}</b> / <b>${m.stocked.length}</b> / <b style="color:var(--good)">${m.sold.length}</b></td>
-              <td class="num">${CAD(m.stockedValue)}</td><td class="num" style="color:var(--good)"><b>${CAD(m.realizedCash)}</b></td><td class="num">${CAD(m.estBest)}</td>
-              <td onclick="event.stopPropagation()"><select class="lc-qsel" data-lcstage="${esc(c.id)}">${STAGES.map(s => `<option value="${s.id}" ${s.id===m.st.lifecycle_stage?"selected":""}>${s.short}</option>`).join("")}</select></td></tr>`;
-          }).join("")}</tbody></table></div>`;
-      } else {
-        bodyHTML = `<div class="lc-grid">${list.map(c => {
-          const m = metrics(c), h = ctx.hero(c), src = h ? ctx.img(h, "thumb") : "";
-          const soldPct = Math.round(m.sold.length / m.total * 100), stockPct = Math.round(m.stocked.length / m.total * 100);
-          return `<article class="lc-card" data-lcopen="${esc(c.id)}">
-            <div class="lc-ctop">
-              <div class="lc-cth">${src ? `<img loading="lazy" src="${src}" alt="">` : ""}<span>${esc(c.id)}</span></div>
-              <div class="lc-cinf"><div class="lc-ctit">${esc(ymmSafe(c))}</div><div class="lc-csub">${esc(c.decoded?.trim || "")}${m.st.bay_or_spot ? " · " + esc(m.st.bay_or_spot) : ""}</div>
-                <div class="summary" style="margin-top:5px"><span class="lc-sbadge st-${m.st.lifecycle_stage}">${STAGE_MAP[m.st.lifecycle_stage].short}</span><span class="chip">Rec: ${esc(m.recPath)}</span></div>
-              </div>
-            </div>
-            <div class="lc-cprog"><div class="lc-phead"><span>${esc(m.progLabel)}</span><b>${m.progPct}%</b></div>
-              <div class="lc-ptrack">${["dismantling","stripped_stocked"].includes(m.st.lifecycle_stage) ? `<div class="lc-pfill sold" style="width:${soldPct}%"></div><div class="lc-pfill stock" style="width:${stockPct}%"></div>` : `<div class="lc-pfill ${m.st.lifecycle_stage==="recon_repair"||m.st.lifecycle_stage==="ready_for_sale"?"recon":m.st.lifecycle_stage==="crush_queued"||m.st.lifecycle_stage==="crushed"?"crush":"sold"}" style="width:${m.progPct}%"></div>`}</div>
-            </div>
-            <div class="lc-cmets"><div><span>Realized</span><b style="color:${m.realizedCash>0?"var(--good)":"var(--ink)"}">${CAD(m.realizedCash)}</b></div><div><span>In Stock</span><b>${CAD(m.stockedValue)}</b></div><div><span>Est. Best</span><b>${CAD(m.estBest)}</b></div></div>
-            <div class="lc-cact" onclick="event.stopPropagation()"><span>${m.pulled.length} pulled · ${m.sold.length} sold</span>
-              <select class="lc-qsel" data-lcstage="${esc(c.id)}">${STAGES.map(s => `<option value="${s.id}" ${s.id===m.st.lifecycle_stage?"selected":""}>${s.short}</option>`).join("")}</select>
-            </div></article>`;
-        }).join("")}</div>`;
-      }
-
       host.innerHTML = `${kpiHTML}
         <div class="lc-tb">
           <div class="lc-tbrow">
-            <input id="lcQ" class="lc-qin" type="search" value="${esc(lcSearch)}" placeholder="Search unit, car, VIN, bin, or buyer model (Tucson, Kona, Fusion)...">
-            <div class="seg2"><button type="button" data-lcpv="cards" aria-pressed="${pipeView==="cards"}">Cards</button><button type="button" data-lcpv="kanban" aria-pressed="${pipeView==="kanban"}">Kanban</button><button type="button" data-lcpv="table" aria-pressed="${pipeView==="table"}">Table</button></div>
+            <input id="lcQ" class="lc-qin" type="search" aria-label="Search yard pipeline" value="${esc(lcSearch)}" placeholder="Search unit, car, VIN, bin, or buyer model (Tucson, Kona, Fusion)...">
+            <div class="seg2 lc-pvseg"><button type="button" data-lcpv="cards" aria-pressed="${pipeView==="cards"}">Cards</button><button type="button" data-lcpv="kanban" aria-pressed="${pipeView==="kanban"}">Kanban</button><button type="button" data-lcpv="table" aria-pressed="${pipeView==="table"}">Table</button></div>
           </div>
           <div class="lc-pills">
             <button type="button" class="val-tpill" data-lcsf="all" aria-pressed="${stageFilter==="all"}">All (${cars.length})</button>
             ${STAGES.map(s => `<button type="button" class="val-tpill" data-lcsf="${s.id}" aria-pressed="${stageFilter===s.id}">${s.short} (${counts[s.id]})</button>`).join("")}
           </div>
-        </div>${bodyHTML}`;
-      host.querySelector("#lcQ").oninput = e => { lcSearch = e.target.value; renderWorkspace(); };
+        </div><div id="lcBody"></div>`;
+      host.querySelector("#lcQ").oninput = e => { lcSearch = e.target.value; renderPipelineResults(host, cars); };
       host.querySelectorAll("[data-lcpv]").forEach(b => b.onclick = () => { pipeView = b.dataset.lcpv; renderWorkspace(); });
       host.querySelectorAll("[data-lcsf]").forEach(b => b.onclick = () => { stageFilter = b.dataset.lcsf; renderWorkspace(); });
-      host.querySelectorAll("[data-lcstage]").forEach(s => s.onchange = () => setStage(s.dataset.lcstage, s.value));
-      host.querySelectorAll("[data-lcopen]").forEach(el => el.onclick = () => openCarLifecycle(el.dataset.lcopen));
+      renderPipelineResults(host, cars);
     } else if (workspace === "warehouse") {
       const parts = allParts();
       const cnt = id => id === "active" ? parts.filter(p => ["pulled","in_stock","listed"].includes(p.part_status)).length : id === "all" ? parts.length : parts.filter(p => p.part_status === id).length;
-      const q = lcSearch.trim().toLowerCase();
-      const rows = parts.filter(p => {
-        if (partFilter === "active" && !["pulled","in_stock","listed"].includes(p.part_status)) return false;
-        else if (partFilter !== "all" && partFilter !== "active" && p.part_status !== partFilter) return false;
-        if (q) return [p.sku, p.car_id, p.carLabel, p.part_name, p.oem_part_number, p.warehouse_bin, ...p.fits_models].join(" ").toLowerCase().includes(q);
-        return true;
-      }).sort((a, b) => b.ask_cad - a.ask_cad);
-
       host.innerHTML = `${kpiHTML}
         <div class="lc-tb">
-          <div class="lc-tbrow"><input id="lcQ" class="lc-qin" type="search" value="${esc(lcSearch)}" placeholder="Search SKU, OEM #, Shelf Bin, Part, or Cross-Model Buyer (Tucson, Kona, Fusion, 370Z)..."></div>
+          <div class="lc-tbrow"><input id="lcQ" class="lc-qin" type="search" aria-label="Search parts warehouse" value="${esc(lcSearch)}" placeholder="Search SKU, OEM #, Shelf Bin, Part, or Cross-Model Buyer (Tucson, Kona, Fusion, 370Z)..."></div>
           <div class="lc-pills">${[["active","In Warehouse"],["in_stock","In Stock (Bin)"],["listed","Listed"],["sold","Sold"],["on_car","Still On Car"],["all","All Parts"]].map(([id,lbl]) =>
             `<button type="button" class="val-tpill" data-lcpf="${id}" aria-pressed="${partFilter===id}">${lbl} (${cnt(id)})</button>`).join("")}</div>
-        </div>
-        ${rows.length ? `<div class="twrap"><table class="inv val-tbl"><thead><tr><th>SKU &amp; Part</th><th>Donor &amp; Fits</th><th>OEM #</th><th>Bin / Shelf</th><th>Status</th><th class="num">Ask / Sold</th><th>Action</th></tr></thead>
-          <tbody>${rows.slice(0, 120).map(p => `<tr>
-            <td><span class="mono" style="font-size:11px;color:var(--mute)">${esc(p.sku)}</span><div style="font-weight:700">${esc(p.part_name)}</div></td>
-            <td><button type="button" class="ib" style="height:28px;font-size:11.5px;padding:0 8px;margin-bottom:4px" data-lcopen="${esc(p.car_id)}">${esc(p.car_id)} · ${esc(p.carLabel)}</button>
-              <div class="val-icm">${p.fits_models.slice(0,3).map(f => `<span class="cross" style="font-size:10.5px">${esc(f)}</span>`).join("")}</div></td>
-            <td><input class="lc-in" data-lcoem="${esc(p.car_id)}::${esc(p.part_key)}" value="${esc(p.oem_part_number)}" placeholder="OEM #"></td>
-            <td><input class="lc-in sm" data-lcbin="${esc(p.car_id)}::${esc(p.part_key)}" value="${esc(p.warehouse_bin)}" placeholder="Bin"></td>
-            <td><select class="lc-qsel" data-lcpst="${esc(p.car_id)}::${esc(p.part_key)}">${PART_STATUSES.map(st => `<option value="${st.id}" ${st.id===p.part_status?"selected":""}>${st.label}</option>`).join("")}</select></td>
-            <td class="num">${p.part_status==="sold" ? `<b style="color:var(--good)">${CAD(p.sold_cad)}</b><small>${esc(p.sold_channel)}</small>` : `<b>${CAD(p.ask_cad)}</b>`}</td>
-            <td>${p.part_status!=="sold" ? `<button type="button" class="ib pri" style="height:30px;font-size:12px;padding:0 9px" data-lcsell="${esc(p.car_id)}::${esc(p.part_key)}">Log Sale</button>` : `<span class="chip good">Sold ✓</span>`}</td>
-          </tr>`).join("")}</tbody></table></div>` : `<div class="box" style="text-align:center;color:var(--mute);padding:32px">No parts in this bucket yet. Pull parts from any car (or switch filter to <b>Still On Car</b>) to stock your warehouse!</div>`}`;
-      host.querySelector("#lcQ").oninput = e => { lcSearch = e.target.value; renderWorkspace(); };
+        </div><div id="lcBody"></div>`;
+      host.querySelector("#lcQ").oninput = e => { lcSearch = e.target.value; renderWarehouseResults(host, parts); };
       host.querySelectorAll("[data-lcpf]").forEach(b => b.onclick = () => { partFilter = b.dataset.lcpf; renderWorkspace(); });
-      bindPartControls(host, parts);
+      renderWarehouseResults(host, parts);
     } else if (workspace === "bays") {
       const strip = cars.filter(c => getState(c).lifecycle_stage === "dismantling");
       const mvi = cars.filter(c => ["recon_repair","ready_for_sale"].includes(getState(c).lifecycle_stage));
       host.innerHTML = `${kpiHTML}<div class="lc-bays">
         <div class="box"><h3>Dismantling Bays <small>${strip.length} active</small></h3>
-          ${strip.length ? strip.map(c => { const m = metrics(c); return `<div class="lc-bcard" data-lcopen="${esc(c.id)}"><b>${esc(c.id)} · ${esc(ymmSafe(c))}</b><small>${esc(m.progLabel)}</small><div class="lc-ptrack"><div class="lc-pfill work" style="width:${m.progPct}%"></div></div></div>`; }).join("") : `<p class="hint">No cars in dismantling bays yet. Move a car to <b>In Bay</b> from Yard Pipeline.</p>`}</div>
+          ${strip.length ? strip.map(c => { const m = metrics(c); return `<div class="lc-bcard" tabindex="0" role="button" data-lcopen="${esc(c.id)}"><b>${esc(c.id)} · ${esc(ymmSafe(c))}</b><small>${esc(m.progLabel)}</small><div class="lc-ptrack"><div class="lc-pfill work" style="width:${m.progPct}%"></div></div></div>`; }).join("") : `<p class="hint">No cars in dismantling bays yet. Move a car to <b>In Bay</b> from Yard Pipeline.</p>`}</div>
         <div class="box"><h3>MVI / Repair &amp; Flip Shop <small>${mvi.length} active</small></h3>
-          ${mvi.length ? mvi.map(c => { const m = metrics(c); return `<div class="lc-bcard" data-lcopen="${esc(c.id)}"><b>${esc(c.id)} · ${esc(ymmSafe(c))}</b><small>${esc(m.progLabel)} · Repair spend ${CAD(m.st.repair_spend_cad)}</small><div class="lc-ptrack"><div class="lc-pfill recon" style="width:${m.progPct}%"></div></div></div>`; }).join("") : `<p class="hint">No cars in MVI / Repair right now.</p>`}</div>
+          ${mvi.length ? mvi.map(c => { const m = metrics(c); return `<div class="lc-bcard" tabindex="0" role="button" data-lcopen="${esc(c.id)}"><b>${esc(c.id)} · ${esc(ymmSafe(c))}</b><small>${esc(m.progLabel)} · Repair spend ${CAD(m.st.repair_spend_cad)}</small><div class="lc-ptrack"><div class="lc-pfill recon" style="width:${m.progPct}%"></div></div></div>`; }).join("") : `<p class="hint">No cars in MVI / Repair right now.</p>`}</div>
       </div>`;
-      host.querySelectorAll("[data-lcopen]").forEach(el => el.onclick = () => openCarLifecycle(el.dataset.lcopen));
+      host.querySelectorAll("[data-lcopen]").forEach(el => {
+        el.onclick = () => openCarLifecycle(el.dataset.lcopen);
+        el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCarLifecycle(el.dataset.lcopen); } };
+      });
     } else if (workspace === "pnl") {
       const parts = allParts(), soldP = parts.filter(p => p.part_status === "sold");
       const activeC = cars.filter(c => getState(c).lifecycle_stage !== "in_yard");
@@ -401,8 +418,8 @@ window.LC = (() => {
       const maxR = Math.max(pRev, fRev, sRev, rCost, 1000);
       host.innerHTML = `${kpiHTML}<div class="lc-bays">
         <div class="box"><h3>Active &amp; Closed Vehicles P&amp;L (${activeC.length})</h3>
-          ${activeC.length ? `<div class="twrap" style="border:0"><table class="inv val-tbl" style="min-width:460px"><thead><tr><th>Vehicle</th><th>Stage</th><th class="num">Realized</th><th class="num">In Stock</th><th class="num">Repair</th></tr></thead>
-            <tbody>${activeC.map(c => { const m = metrics(c); return `<tr data-lcopen="${esc(c.id)}"><td><b>${esc(c.id)} · ${esc(ymmSafe(c))}</b></td><td><span class="lc-sbadge st-${m.st.lifecycle_stage}">${STAGE_MAP[m.st.lifecycle_stage].short}</span></td><td class="num" style="color:var(--good)"><b>${CAD(m.realizedCash)}</b></td><td class="num">${CAD(m.stockedValue)}</td><td class="num" style="color:var(--bad)">${m.st.repair_spend_cad ? "-" + CAD(m.st.repair_spend_cad) : "—"}</td></tr>`; }).join("")}</tbody></table></div>` : `<p class="hint">All 83 cars are currently untouched <b>In Yard ($0)</b>. Move cars into bays, pull parts, or log sales to populate live P&amp;L.</p>`}</div>
+          ${activeC.length ? `<div class="twrap lc-pnlwrap" style="border:0"><table class="inv val-tbl lc-pnltbl"><thead><tr><th>Vehicle</th><th>Stage</th><th class="num">Realized</th><th class="num">In Stock</th><th class="num">Repair</th></tr></thead>
+            <tbody>${activeC.map(c => { const m = metrics(c); return `<tr data-lcopen="${esc(c.id)}"><td class="lc-pnl-car"><b>${esc(c.id)} · ${esc(ymmSafe(c))}</b></td><td class="lc-pnl-st"><span class="lc-sbadge st-${m.st.lifecycle_stage}">${STAGE_MAP[m.st.lifecycle_stage].short}</span></td><td class="num lc-pnl-m" data-lbl="Realized" style="color:var(--good)"><b>${CAD(m.realizedCash)}</b></td><td class="num lc-pnl-m" data-lbl="In Stock">${CAD(m.stockedValue)}</td><td class="num lc-pnl-m" data-lbl="Repair" style="color:var(--bad)">${m.st.repair_spend_cad ? "-" + CAD(m.st.repair_spend_cad) : "—"}</td></tr>`; }).join("")}</tbody></table></div>` : `<p class="hint">All 83 cars are currently untouched <b>In Yard ($0)</b>. Move cars into bays, pull parts, or log sales to populate live P&amp;L.</p>`}</div>
         <div class="box"><h3>Revenue Streams (CAD)</h3>
           <div class="lc-chbar">
             <div><span>Whole Flips</span><div class="tr"><i style="width:${fRev/maxR*100}%;background:var(--info)"></i></div><b>${CAD(fRev)}</b></div>
@@ -429,18 +446,59 @@ window.LC = (() => {
       const p = findP(sel.dataset.lcpst); if (!p) return;
       if (sel.value === "sold") return promptSale(p, onDone);
       const bin = ["pulled","in_stock","listed"].includes(sel.value) && !p.warehouse_bin ? "Shelf A-01" : p.warehouse_bin;
-      if (await savePart(p, { part_status: sel.value, warehouse_bin: bin })) { ctx.toast("Status updated"); onDone ? onDone() : renderWorkspace(); }
+      if (await savePart(p, { part_status: sel.value, warehouse_bin: bin })) { ctx.toast("Status updated"); onDone ? onDone() : renderNav(); }
     });
     root.querySelectorAll("[data-lcsell]").forEach(b => b.onclick = () => { const p = findP(b.dataset.lcsell); if (p) promptSale(p, onDone); });
   }
 
-  async function promptSale(p, onDone) {
-    const amt = prompt(`Log sale for ${p.part_name} (${p.sku})\nActual Sale Price (CAD):`, String(p.ask_cad || 0));
-    if (amt === null) { onDone ? onDone() : renderWorkspace(); return; }
-    const price = Number(amt.replace(/[^0-9.]/g, "")) || 0;
-    const buyer = prompt("Buyer name / shop (optional):", "Halifax Local Buyer") || "Halifax Local Buyer";
-    const ok = await savePart(p, { part_status: "sold", sold_cad: price, sold_channel: "Halifax Local / Direct", sold_buyer: buyer, sold_at: new Date().toISOString().slice(0, 10) });
-    if (ok) { ctx.toast(`Logged sale: ${CAD(price)}`); onDone ? onDone() : renderWorkspace(); }
+  function promptSale(p, onDone) {
+    const esc = ctx.esc;
+    let sd = document.getElementById("lcSaleDlg");
+    if (!sd) {
+      sd = document.createElement("dialog");
+      sd.id = "lcSaleDlg";
+      sd.className = "small";
+      document.body.appendChild(sd);
+    }
+    sd.innerHTML = `<h2 style="margin:0;font-size:18px">Log Part Sale</h2>
+      <p style="margin:0;font-size:13px;color:var(--mute)"><b>${esc(p.part_name)}</b> · ${esc(p.sku)} (${esc(p.carLabel)})</p>
+      <form id="lcSaleF" style="display:grid;gap:11px;margin-top:4px">
+        <label style="display:grid;gap:4px;font-size:13px;color:var(--mute)">Actual Sale Price (CAD)
+          <input name="price" type="number" inputmode="decimal" step="any" required value="${p.ask_cad || ""}" placeholder="e.g. 2100">
+        </label>
+        <label style="display:grid;gap:4px;font-size:13px;color:var(--mute)">Sales Channel
+          <select name="channel" style="max-width:none;width:100%">
+            <option>Halifax Local / Shop</option>
+            <option>FB Marketplace / Kijiji</option>
+            <option>Car-Part.com Maritime</option>
+            <option>Online OEM Shipped</option>
+          </select>
+        </label>
+        <label style="display:grid;gap:4px;font-size:13px;color:var(--mute)">Buyer / Shop Name
+          <input name="buyer" value="Halifax Local Buyer" placeholder="e.g. Steele Collision">
+        </label>
+        <div class="row" style="justify-content:flex-end;margin-top:4px">
+          <button type="button" class="ib" id="lcSaleNo">Cancel</button>
+          <button class="ib pri" id="lcSaleOk">Confirm Sale</button>
+        </div>
+      </form>`;
+    sd.showModal();
+    const pIn = sd.querySelector('input[name="price"]');
+    if (pIn) { pIn.focus(); pIn.select(); }
+    const cancel = () => { sd.close(); onDone ? onDone() : renderNav(); };
+    sd.oncancel = e => { e.preventDefault(); cancel(); };
+    sd.querySelector("#lcSaleNo").onclick = cancel;
+    sd.querySelector("#lcSaleF").onsubmit = async e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const price = Number(fd.get("price")) || 0;
+      const channel = String(fd.get("channel") || "Halifax Local / Direct");
+      const buyer = String(fd.get("buyer") || "Halifax Local Buyer").trim();
+      sd.querySelector("#lcSaleOk").disabled = true;
+      const ok = await savePart(p, { part_status: "sold", sold_cad: price, sold_channel: channel, sold_buyer: buyer, sold_at: new Date().toISOString().slice(0, 10) });
+      sd.close();
+      if (ok) { ctx.toast(`Logged sale: ${CAD(price)}`); onDone ? onDone() : renderNav(); }
+    };
   }
 
   function renderCarTab(c) {
@@ -457,7 +515,7 @@ window.LC = (() => {
           <h3>Live Progress &amp; P&amp;L</h3>
           <div class="lc-phead" style="margin-bottom:5px"><span>${esc(m.progLabel)}</span><b>${m.progPct}%</b></div>
           <div class="lc-ptrack" style="height:9px;margin-bottom:12px"><div class="lc-pfill sold" style="width:${Math.round(m.sold.length/m.total*100)}%"></div><div class="lc-pfill stock" style="width:${Math.round(m.stocked.length/m.total*100)}%"></div></div>
-          <div class="val-m3row" style="display:grid">
+          <div class="val-m3row lc-m3row">
             <div><span>Realized</span><b style="color:var(--good)">${CAD(m.realizedCash)}</b></div>
             <div><span>In Stock</span><b>${CAD(m.stockedValue)}</b></div>
             <div><span>Scrap Ticket</span><b>${CAD(m.st.hulk_scrap_cad)}</b></div>
@@ -486,14 +544,14 @@ window.LC = (() => {
       </div>
       <div class="box">
         <h3>Pulled Parts Inventory (${m.cp.length} Parts)</h3>
-        ${m.cp.length ? `<div class="twrap" style="border:0"><table class="inv val-tbl" style="min-width:660px"><thead><tr><th>SKU &amp; Part</th><th>OEM #</th><th>Bin</th><th>Status</th><th class="num">Ask / Sold</th><th>Action</th></tr></thead>
+        ${m.cp.length ? `<div class="twrap lc-ptwrap" style="border:0"><table class="inv val-tbl lc-ptbl" style="min-width:660px"><thead><tr><th>SKU &amp; Part</th><th>OEM #</th><th>Bin</th><th>Status</th><th class="num">Ask / Sold</th><th>Action</th></tr></thead>
           <tbody>${m.cp.map(p => `<tr>
-            <td><span class="mono" style="font-size:11px;color:var(--mute)">${esc(p.sku)}</span><div style="font-weight:700">${esc(p.part_name)}</div></td>
-            <td><input class="lc-in" data-lcoem="${esc(p.car_id)}::${esc(p.part_key)}" value="${esc(p.oem_part_number)}" placeholder="OEM #"></td>
-            <td><input class="lc-in sm" data-lcbin="${esc(p.car_id)}::${esc(p.part_key)}" value="${esc(p.warehouse_bin)}" placeholder="Bin"></td>
-            <td><select class="lc-qsel" data-lcpst="${esc(p.car_id)}::${esc(p.part_key)}">${PART_STATUSES.map(st => `<option value="${st.id}" ${st.id===p.part_status?"selected":""}>${st.label}</option>`).join("")}</select></td>
-            <td class="num">${p.part_status==="sold" ? `<b style="color:var(--good)">${CAD(p.sold_cad)}</b>` : `<b>${CAD(p.ask_cad)}</b>`}</td>
-            <td>${p.part_status!=="sold" ? `<button type="button" class="ib pri" style="height:28px;font-size:11.5px;padding:0 8px" data-lcsell="${esc(p.car_id)}::${esc(p.part_key)}">Log Sale</button>` : `<span class="chip good">Sold ✓</span>`}</td>
+            <td class="lc-pt-head"><div class="lc-pt-title"><span class="mono" style="font-size:11px;color:var(--mute)">${esc(p.sku)}</span><div style="font-weight:700">${esc(p.part_name)}</div></div><div class="lc-pt-mprice">${p.part_status==="sold" ? `<b style="color:var(--good)">${CAD(p.sold_cad)}</b>` : `<b>${CAD(p.ask_cad)}</b>`}</div></td>
+            <td class="lc-pt-oem" data-lbl="OEM #"><input class="lc-in" data-lcoem="${esc(p.car_id)}::${esc(p.part_key)}" value="${esc(p.oem_part_number)}" placeholder="OEM #"></td>
+            <td class="lc-pt-bin" data-lbl="Bin"><input class="lc-in sm" data-lcbin="${esc(p.car_id)}::${esc(p.part_key)}" value="${esc(p.warehouse_bin)}" placeholder="Bin"></td>
+            <td class="lc-pt-st"><select class="lc-qsel" aria-label="Part status for ${esc(p.part_name)}" data-lcpst="${esc(p.car_id)}::${esc(p.part_key)}">${PART_STATUSES.map(st => `<option value="${st.id}" ${st.id===p.part_status?"selected":""}>${st.label}</option>`).join("")}</select></td>
+            <td class="num lc-pt-dprice">${p.part_status==="sold" ? `<b style="color:var(--good)">${CAD(p.sold_cad)}</b>` : `<b>${CAD(p.ask_cad)}</b>`}</td>
+            <td class="lc-pt-act">${p.part_status!=="sold" ? `<button type="button" class="ib pri" style="height:30px;font-size:12px;padding:0 10px" data-lcsell="${esc(p.car_id)}::${esc(p.part_key)}">Log Sale</button>` : `<span class="chip good">Sold ✓</span>`}</td>
           </tr>`).join("")}</tbody></table></div>` : `<p class="hint">Link this car to a platform family on the Valuation tab to track individual parts.</p>`}
       </div>
     `;

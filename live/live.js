@@ -590,7 +590,7 @@ window.LIVE = (() => {
       const {data: {session}} = await sb.auth.getSession();
       setUser(session, session && must(await sb.rpc("am_editor")));
       if (L.editor && $("fSort") && !$("fSort").querySelector('option[value="val"]')) {
-        $("fSort").insertAdjacentHTML("afterbegin", `<option value="val">Sort: highest optimal net</option><option value="part">Sort: highest net part-out</option><option value="reuse">Sort: largest duplicate family</option>`);
+        $("fSort").insertAdjacentHTML("afterbegin", `<option value="val">Sort: Optimal Net</option><option value="part">Sort: Net Part-Out</option><option value="reuse">Sort: Duplicate Family</option>`);
         $("fSort").value = "val";
       }
       await refresh(); openHash();
