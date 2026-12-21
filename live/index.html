@@ -158,6 +158,7 @@ ul.ask li{margin:3px 0}
 <dialog id="dlg" aria-labelledby="dTitle"></dialog>
 <script src="supabase.js"></script>
 <script src="config.js"></script>
+<script src="valuation.js"></script>
 <script src="live.js"></script>
 
 <script>
@@ -325,9 +326,10 @@ function render() {
     && (!d || (d === "none" && !damaged(c)) || (d === "dmg" && c.damage.primary && damaged(c)) || (d === "bags" && c.airbags.v === "Deployed") || (d === "whole" && whole(c)))
     && (!s || (s === "in") === !!c.sheet_match.yard_id) && (!vf || (vf === "ok") === (c.vin.check_digit === "pass"))
     && (!ph || (ph === "any" ? c.need.all.length : ph === "around" ? c.need.around.length : c.need.all.some(x => x.startsWith(ph) || (ph === "Interior" && x.startsWith("Dash")))))
-    && (!q || [c.vin.v, ymm(c), c.decoded.model, c.decoded.trim, c.plate, c.colour, c.spec.engine_code, c.spec.transmission_code, c.yard_spot].join(" ").toLowerCase().includes(q)));
+    && (!q || [c.vin.v, ymm(c), c.decoded.model, c.decoded.trim, c.plate, c.colour, c.spec.engine_code, c.spec.transmission_code, c.yard_spot].join(" ").toLowerCase().includes(q) || window.VAL?.searchHit(c, q)));
   const so = fSort.value, key = c => c.id.replace(/\d+/, n => n.padStart(4, "0"));
-  list.sort(so === "make" ? (a, b) => ymm(a).replace(/^\d{4}(–\d{4}| or newer)? /, "").localeCompare(ymm(b).replace(/^\d{4}(–\d{4}| or newer)? /, ""))
+  list.sort(so === "val" ? (a, b) => (window.VAL?.sortScore(b) ?? -1) - (window.VAL?.sortScore(a) ?? -1)
+    : so === "make" ? (a, b) => ymm(a).replace(/^\d{4}(–\d{4}| or newer)? /, "").localeCompare(ymm(b).replace(/^\d{4}(–\d{4}| or newer)? /, ""))
     : so === "new" ? (a, b) => yr(b) - yr(a) : so === "old" ? (a, b) => (yr(a) || 9999) - (yr(b) || 9999)
     : so === "good" ? (a, b) => goodN(b) - goodN(a) : (a, b) => (ph ? !!b.need.around.length - !!a.need.around.length : 0) || key(a).localeCompare(key(b))); // photo lists: missing sides first
   grid.innerHTML = list.length && window.LIVE?.table() || (list.length ? list.map(card).join("") : `<div class="empty">No cars match these filters.${window.LIVE && s === "in" ? " Only cars in the sheet are showing: pick “In sheet or not” to look through all of them." : ""}</div>`);
