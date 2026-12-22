@@ -262,7 +262,15 @@ window.LIVE = (() => {
     if (!tabs.includes(tab) || (!hasV && (tab === "Valuation" || tab === "Interchange") && !$("dlg").open)) tab = hasV ? "Valuation" : "Overview";
     const n = {"Photos": ph.length, "To do": todo || ""}, sec = (t, html) => `<section role="tabpanel" aria-label="${t}" data-tab="${t}"${t === tab ? "" : " hidden"}>${html}</section>`;
     const boxes = (names, cls) => names.map(x => box(c, F_AT[x], x === "VIN" ? "mono two" : cls)).join("");
+    const isOwned = Boolean(c.sheet_match?.yard_id);
     const decide = ed ? `<div class="box"><h3>What happens to this car</h3>
+        <div class="row" style="justify-content:space-between;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)">
+          <span style="font-size:12.5px;font-weight:650;color:var(--mute)">Inventory Yard</span>
+          <div class="seg2" id="lScope" role="group" aria-label="Inventory yard">
+            <button type="button" data-sc="in" aria-pressed="${isOwned}">Our Owned</button>
+            <button type="button" data-sc="out" aria-pressed="${!isOwned}">Other Yard</button>
+          </div>
+        </div>
         <div class="seg" id="lPath" role="group" aria-label="Path">${PATHS.map(p => `<button type="button" aria-pressed="${p === r.path}">${p}</button>`).join("")}</div>
         <div class="fgrid" style="margin-top:12px"><label class="fv sel"><span>Stage</span><select id="lStage">${opts(STAGES, r.stage)}</select></label>${boxes(GROUPS["In the yard"])}</div>
         <label class="ck"><input type="checkbox" id="lClear"${r.cleared ? " checked" : ""}> Cleared to sell (paperwork done)</label></div>
@@ -336,6 +344,13 @@ window.LIVE = (() => {
     dlg.ondrop = e => { if ($("lForm") || !e.dataTransfer.files.length) return; e.preventDefault(); add(id, shootType, e.dataTransfer.files); };
     q(".db").onclick = e => { const b = e.target.closest("button.fv"); b && editBox(b, CARS.find(x => x.id === id) || c); };
     q(".db").onchange = e => { const k = e.target.dataset.k; if (k && e.target.tagName === "SELECT") Promise.resolve(K[k].save(id, e.target.value)).then(() => toast("Saved"), err => { toast(why(err)); redraw(cur); }); };
+    $("lScope").onclick = e => {
+      const b = e.target.closest("button[data-sc]"); if (!b) return;
+      const wantIn = b.dataset.sc === "in";
+      if (wantIn === Boolean(c.sheet_match?.yard_id)) return;
+      saveData(id, d => { d.sheet_match = { ...(d.sheet_match || {}), yard_id: wantIn ? id : null, basis: wantIn ? "marked Our Owned in app" : "moved to Other Yard in app" }; })
+        .then(() => toast(wantIn ? "Moved to Our Owned" : "Moved to Other Yard"), err => { toast(why(err)); redraw(cur); });
+    };
     $("lPath").onclick = e => { const b = e.target.closest("button"); if (b) quick(id, {path: b.textContent === c.row.path ? null : b.textContent}); };
     $("lStage").onchange = e => quick(id, {stage: e.target.value});
     $("lClear").onchange = e => quick(id, {cleared: e.target.checked});
@@ -422,16 +437,31 @@ window.LIVE = (() => {
   const FIRST = ["VIN", "Year", "Make", "Model", "Trim", "Colour", "Plate", "Yard spot"];
   function addCar() {
     const dlg = $("dlg"), nextId = () => "NS-" + (Math.max(106, ...CARS.map(x => +(x.id.match(/^NS-(\d+)$/) || [])[1] || 0)) + 1); // hidden key: links photos, prices and history
+    let yardScope = "in"; // default: Our Owned (user can toggle to Other Yard)
+    let matchedFam = null;
     dlg.innerHTML = `<div class="dh"><h2 id="dTitle">Add a car</h2><button class="ib" id="dClose">Cancel</button></div>
-      <form class="db live" id="lForm"><div class="box"><div class="form">
+      <form class="db live" id="lForm"><div class="box">
+        <div style="margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line)">
+          <div style="font-size:12.5px;font-weight:700;color:var(--mute);margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em">Which yard does this car belong to?</div>
+          <div class="seg2" id="lAddScope" role="group" aria-label="Add to yard" style="width:100%;display:grid;grid-template-columns:1fr 1fr">
+            <button type="button" data-sc="in" aria-pressed="true" style="height:40px;font-weight:650">Our Owned (Our Yard)</button>
+            <button type="button" data-sc="out" aria-pressed="false" style="height:40px;font-weight:650">Other Yard (Background)</button>
+          </div>
+        </div>
+        <div class="form">
         ${FIRST.map(l => `<label>${l}<input name="${F_AT[l]}" autocomplete="off"${l === "VIN" ? ' autocapitalize="characters" spellcheck="false"' : ""}></label>`).join("")}</div>
         <p class="hint" id="lVin">Type the VIN and the year, make, model and engine fill themselves in. Everything else can be added after.</p></div>
         <div class="savebar"><button class="ib pri">Save and add photos</button><p class="err" id="lErr" role="alert"></p></div></form>`;
     if (!dlg.open) dlg.showModal();
     const form = $("lForm"), vin = form.elements[F_AT.VIN], err = $("lErr"); let got = {}, asked; dirty = false;
+    $("lAddScope").onclick = e => {
+      const b = e.target.closest("button[data-sc]"); if (!b) return;
+      yardScope = b.dataset.sc;
+      $("lAddScope").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.sc === yardScope)));
+    };
     form.oninput = () => dirty = true; $("dClose").onclick = () => leave() && dlg.close();
     vin.oninput = async () => {
-      const v = cleanVin(vin.value); if (v.length !== 17 || v === asked) return; asked = v;
+      const v = cleanVin(vin.value); if (v.length !== 17 || v === asked) return; asked = v; matchedFam = null;
       if (vinCheck(v) !== "pass") return $("lVin").textContent = "That VIN doesn't pass the check. Look again at 8/B, 5/S, 0/D and 1/I.";
       if (other(v)) return $("lVin").textContent = `Careful: another car (${ymm(other(v))}) already has this VIN.`;
       $("lVin").textContent = "Looking up the VIN…";
@@ -440,7 +470,7 @@ window.LIVE = (() => {
         for (const l of FIRST) if (got[l] && !form.elements[F_AT[l]].value) form.elements[F_AT[l]].value = got[l];
         let msg = `VIN passes: ${[got.Year, got.Make, got.Model, got.Engine].filter(Boolean).join(" ")}`;
         const fam = window.VAL && await VAL.checkNewCarFamily(got.Make, got.Model, got.Year, null);
-        if (fam) msg += ` · Matches priced family “${fam.label}” (${fam.benchmarked_parts} live Car-Part comps)!`;
+        if (fam) { matchedFam = fam; msg += ` · Matches priced family “${fam.label}” (${fam.benchmarked_parts} live Car-Part comps — will auto-link)!`; }
         $("lVin").textContent = msg;
       }
       catch { asked = ""; $("lVin").textContent = "VIN passes, but the lookup didn't answer. Fill in the rest by hand."; }
@@ -450,13 +480,28 @@ window.LIVE = (() => {
       const now = Object.fromEntries(new FormData(form)), btn = form.querySelector(".savebar button"), id = nextId(), v = cleanVin(now[F_AT.VIN]);
       if (!vinOk(v, id)) return;
       const data = blankCar(id);
+      data.sheet_match = { yard_id: yardScope === "in" ? id : null, basis: yardScope === "in" ? "added to Our Yard in app" : "added to Other Yard in app" };
       if (v === asked) ["Engine", "Transmission", "Drive", "Body"].forEach(l => got[l] && FIELDS[F_AT[l].slice(1)][2](data, got[l])); // details the VIN gave that the short form doesn't show
       FIRST.forEach(l => now[F_AT[l]].trim() && FIELDS[F_AT[l].slice(1)][2](data, now[F_AT[l]].trim()));
       btn.disabled = true; err.textContent = "";
       try {
         const {error} = await sb.from("cars").insert({id, data});
         if (error) throw error.code === "23505" ? new Error("Someone added a car at the same moment. Press save again.") : error;
-        const car = toCar(await getRow(id)); dirty = false; if (!car.sheet_match.yard_id) $("fSheet").value = ""; put(car); tab = "Photos"; open(car); toast("Car added. Now take its photos.");
+        if (yardScope === "in") {
+          try {
+            if (matchedFam) {
+              await sb.from("car_valuations").upsert({car_id: id, family_id: matchedFam.family_id, curb_weight_tonnes: 1.5, recommended_path: "Dismantle"}, {onConflict: "car_id"});
+              if (window.VAL) await VAL.refresh();
+            }
+            await sb.from("vehicle_lifecycle").upsert({car_id: id, lifecycle_stage: "in_yard"}, {onConflict: "car_id"});
+            if (window.LC) await LC.refresh();
+          } catch {}
+        }
+        const car = toCar(await getRow(id)); dirty = false;
+        if (yardScope === "out" && $("fSheet").value === "in") $("fSheet").value = "out";
+        else if (yardScope === "in" && $("fSheet").value === "out") $("fSheet").value = "in";
+        put(car); tab = "Photos"; open(car);
+        toast(yardScope === "in" ? (matchedFam ? "Added to Our Yard + auto-priced! Now take photos." : "Added to Our Yard. Now take its photos.") : "Added to Other Yard. Now take its photos.");
       } catch (e) { btn.disabled = false; err.textContent = why(e); }
     };
   }
