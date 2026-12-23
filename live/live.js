@@ -67,7 +67,7 @@ window.LIVE = (() => {
   const sb = supabase.createClient(SB.url, SB.key), store = p => `${SB.url}/storage/v1/object/public/photos/${p.split("/").map(encodeURIComponent).join("/")}`;
   const file = new Map(), queue = [];
   let busy = 0, done = 0, odd = [], saving = 0, dirty = false, loadedAt = 0, shootType = "front", tab = "Overview";
-  let money = null; // Map of car id -> prices; null for visitors, or until setup2.sql has been run
+  let money = null; // Map of car id -> prices; null for visitors, or until setup6_phase1_yard_os.sql has been run
   let picked = null, view = localStorage.view === "table" ? "table" : "cards", sortBy = null;
   const L = {partsFor, vinCheck, editor: false};
   const must = ({data, error}) => { if (error) throw error; return data; };
@@ -97,7 +97,7 @@ window.LIVE = (() => {
     const moved = rows.filter(r => r.data.moved != null); // the old catalogue had 189 cars; data.moved = how many photos each had
     $("lMove").hidden = !L.editor || moved.length >= 189 && moved.every(r => r.photos.filter(p => !p.added).length >= r.data.moved);
   }
-  const typing = () => $("dlg").querySelector(".fv.on, #lTask:focus");
+  const typing = () => $("dlg").querySelector(".fv.on, #lTask:focus, input:focus, textarea:focus") || document.querySelector("dialog[open]:not(#dlg)");
   function put(c) { // one car changed: swap it in. The open car is redrawn in place, unless someone is typing in it.
     const i = CARS.findIndex(x => x.id === c.id), next = [...CARS]; i < 0 ? next.push(c) : next[i] = c;
     load(next);
@@ -187,7 +187,7 @@ window.LIVE = (() => {
   }
   const dropPhoto = name => setPhoto(name, {removed_at: new Date().toISOString()}, "Photo removed", {removed_at: null});
   const setOrder = (id, names, msg) => saveData(id, d => d.order = names).then(() => toast(msg), e => { toast(why(e)); cur && redraw(cur); });
-  addEventListener("beforeunload", e => { if (queue.length || saving || dirty || typing()) e.preventDefault(); });
+  addEventListener("beforeunload", e => { if (queue.length || saving || dirty || $("dlg").querySelector(".fv.on, #lTask:focus")) e.preventDefault(); });
 
   // ---- one editable box per detail. K says how each one is read and saved.
   const K = {};
@@ -245,6 +245,187 @@ window.LIVE = (() => {
   }
 
   // ---- hooks used by the page
+  const ICO = {
+    swap: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 5.5h11m-3-3 3 3-3 3M13.5 10.5h-11m3 3-3-3 3-3"/></svg>`,
+    in: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8h8.5m-3-3 3 3-3 3M11.5 3h2a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-2"/></svg>`,
+    cam: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.2A1.2 1.2 0 0 1 3.2 4h1.6l.9-1.4h4.6l.9 1.4h1.6A1.2 1.2 0 0 1 14 5.2v6.6a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 11.8z"/><circle cx="8" cy="8.4" r="2.3"/></svg>`,
+    trash: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.2h11M6 4.2V2.8a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8v1.4M4 4.2l.6 8.8a1 1 0 0 0 1 .9h4.8a1 1 0 0 0 1-.9l.6-8.8"/></svg>`,
+    dots: `<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="3.2" cy="8" r="1.35"/><circle cx="8" cy="8" r="1.35"/><circle cx="12.8" cy="8" r="1.35"/></svg>`,
+    edit: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.3 2.7a1.5 1.5 0 0 1 2.1 2.1L5.8 12.4 2.5 13.5l1.1-3.3z"/></svg>`,
+    spot: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 14s4.5-3.8 4.5-7.5a4.5 4.5 0 1 0-9 0C3.5 10.2 8 14 8 14z"/><circle cx="8" cy="6.5" r="1.6"/></svg>`,
+    check: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.3 6.4 11.7 13 4.8"/></svg>`,
+    link: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.8 9.2a3 3 0 0 0 4.2 0l1.8-1.8a3 3 0 0 0-4.2-4.2L7.5 4.3M9.2 6.8a3 3 0 0 0-4.2 0L3.2 8.6a3 3 0 0 0 4.2 4.2l1.1-1.1"/></svg>`,
+    wrench: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.4 2.4a3.3 3.3 0 0 0-4 4.2l-3.6 3.6a1.4 1.4 0 1 0 2 2l3.6-3.6a3.3 3.3 0 0 0 4.2-4l-1.9 1.9-2.2-2.2z"/></svg>`,
+    print: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6V2.5h7V6M4.5 11.5H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v3.5a1 1 0 0 1-1 1h-1.5M4.5 9.5h7v4h-7z"/></svg>`,
+    layers: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2 2 5.2 8 8.4l6-3.2zM2 8.2l6 3.2 6-3.2M2 11.2l6 3.2 6-3.2"/></svg>`,
+  };
+  L.menuBtn = c => L.editor ? `<button type="button" class="cact-ico" data-cact="menu" data-cid="${esc(c.id)}" aria-haspopup="menu" aria-label="Actions for ${esc(ymm(c) || c.id)}" title="More actions">${ICO.dots}</button>` : "";
+  L.cardBar = c => {
+    if (!L.editor) return "";
+    const isOwned = Boolean(c.sheet_match?.yard_id);
+    const label = isOwned ? "Other Yard" : "Move to Our Yard";
+    const title = isOwned ? "Move to Other Yard" : "Claim into Our Yard";
+    return `<div class="cact-bar" data-cid="${esc(c.id)}">
+      <button type="button" class="cact-btn${isOwned ? "" : " pri"}" data-cact="move" title="${title}" aria-label="${title} for ${esc(ymm(c) || c.id)}">${isOwned ? ICO.swap : ICO.in}<span>${label}</span></button>
+      <div class="cact-r">
+        <button type="button" class="cact-ico" data-cact="photos" title="Photos (${c.photos.length})" aria-label="Manage photos for ${esc(ymm(c) || c.id)}">${ICO.cam}</button>
+        <button type="button" class="cact-ico del" data-cact="remove" title="Remove car" aria-label="Remove ${esc(ymm(c) || c.id)}">${ICO.trash}</button>
+        <button type="button" class="cact-ico" data-cact="menu" aria-haspopup="menu" title="More actions" aria-label="More actions for ${esc(ymm(c) || c.id)}">${ICO.dots}</button>
+      </div>
+    </div>`;
+  };
+
+  async function moveYard(car, wantIn, allowUndo = true) {
+    if (!car || !L.editor) return;
+    const id = car.id;
+    const liveCar = CARS.find(x => x.id === id) || car;
+    if (wantIn === Boolean(liveCar.sheet_match?.yard_id)) return;
+    try {
+      let autoPriced = false;
+      await saveData(id, d => {
+        d.sheet_match = { ...(d.sheet_match || {}), yard_id: wantIn ? id : null, basis: wantIn ? "moved to Our Yard in app" : "moved to Other Yard in app" };
+      });
+      if (wantIn) {
+        try {
+          if (window.VAL?.ready && !window.VAL.hasValuation(id)) {
+            const fam = await VAL.checkNewCarFamily(liveCar.decoded?.make, liveCar.decoded?.model, liveCar.decoded?.year || liveCar.decoded?.year_est, null);
+            if (fam) {
+              await sb.from("car_valuations").upsert({car_id: id, family_id: fam.family_id, curb_weight_tonnes: 1.5, recommended_path: "Dismantle"}, {onConflict: "car_id", ignoreDuplicates: true});
+              await VAL.refresh();
+              autoPriced = true;
+            }
+          }
+          await sb.from("vehicle_lifecycle").upsert({car_id: id, lifecycle_stage: "in_yard"}, {onConflict: "car_id", ignoreDuplicates: true});
+          if (window.LC) await LC.refresh();
+        } catch {}
+        load(CARS);
+      } else if (window.LC) {
+        LC.renderNav();
+      }
+      const name = ymm(liveCar) || id;
+      const msg = wantIn ? `${name} → Our Yard${autoPriced ? " (auto-priced)" : ""}` : `${name} → Other Yard`;
+      allowUndo ? toast(msg, "Undo", () => moveYard(CARS.find(x => x.id === id) || liveCar, !wantIn, false)) : toast(msg);
+    } catch (e) {
+      toast(why(e));
+      cur && $("dlg").open && !$("lForm") && redraw(cur);
+    }
+  }
+
+  let rmTarget = null;
+  function confirmRemoveCar(car) {
+    if (!car || !L.editor) return;
+    rmTarget = CARS.find(x => x.id === car.id) || car;
+    const dlg = $("lRmDlg");
+    const isOwned = Boolean(rmTarget.sheet_match?.yard_id);
+    $("lRmSub").innerHTML = `<b>${esc(ymm(rmTarget) || rmTarget.id)}</b> <span class="cm-tag">${esc(rmTarget.id)}</span> <span class="cm-tag">${isOwned ? "Our Yard" : "Other Yard"}</span>${rmTarget.vin?.v ? `<br><span class="mono" style="font-size:12px">${esc(rmTarget.vin.v)}</span>` : ""}<br><br>This hides the vehicle from the active catalogue. You can undo right away or restore it later.`;
+    $("lRmGo").disabled = false;
+    dlg.open || dlg.showModal();
+  }
+
+  let spotTarget = null; // { mode: "single", car } | { mode: "bulk", ids }
+  function openSpotModal(target) {
+    spotTarget = target;
+    const dlg = $("lSpotDlg"), inp = $("lSpotIn"), clr = $("lSpotClr");
+    if (target.mode === "single") {
+      const c = CARS.find(x => x.id === target.car.id) || target.car;
+      spotTarget = { mode: "single", car: c };
+      $("lSpotSub").textContent = `${c.id} · ${ymm(c) || "Vehicle"}`;
+      inp.value = c.yard_spot || "";
+      clr.hidden = !c.yard_spot;
+    } else {
+      $("lSpotSub").textContent = `Set yard spot on ${target.ids.length} selected car${target.ids.length === 1 ? "" : "s"}`;
+      inp.value = "";
+      clr.hidden = true;
+    }
+    $("lSpotGo").disabled = false;
+    dlg.open || dlg.showModal();
+    setTimeout(() => { inp.focus(); inp.select(); }, 20);
+  }
+
+  async function copyCarLink(car) {
+    const url = `${location.origin}${location.pathname}#${encodeURIComponent(car.id)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast(`Link copied (${car.id})`);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = url; ta.style.cssText = "position:fixed;opacity:0"; document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); toast(`Link copied (${car.id})`); } catch { toast(url); }
+      ta.remove();
+    }
+  }
+
+  let menuCarId = null;
+  function openCardMenu(car, anchor) {
+    if (!car || !L.editor) return;
+    const c = CARS.find(x => x.id === car.id) || car;
+    const m = $("lCardMenu");
+    if (m.matches(":popover-open") && menuCarId === c.id) { m.hidePopover(); menuCarId = null; return; }
+    menuCarId = c.id;
+    const isOwned = Boolean(c.sheet_match?.yard_id);
+    const hasLc = Boolean(isOwned && window.LC?.ready);
+    const pathShort = p => p === "Repair, then sell" ? "Repair" : p;
+    m.innerHTML = `<div class="cm-hd">
+        <b>${esc(ymm(c) || c.id)}</b>
+        <small>${esc(c.id)} · ${isOwned ? "Our Yard" : "Other Yard"}${c.yard_spot ? " · Spot " + esc(c.yard_spot) : ""}</small>
+      </div>
+      <div class="cm-sec">
+        <button type="button" class="cm-btn${isOwned ? "" : " pri"}" data-cm="move">${isOwned ? ICO.swap : ICO.in}<span>${isOwned ? "Move to Other Yard" : "Move to Our Yard"}</span></button>
+      </div>
+      <div class="cm-sep"></div>
+      <div class="cm-sec">
+        <div class="cm-lbl">Decision Path</div>
+        <div class="cm-paths">${PATHS.map(p => `<button type="button" class="cm-pill" data-cm="path" data-v="${esc(p)}" aria-pressed="${p === c.row.path}">${esc(pathShort(p))}</button>`).join("")}</div>
+      </div>
+      ${hasLc ? `<div class="cm-sep"></div>
+      <div class="cm-sec">
+        <div class="cm-lbl">Yard Operations</div>
+        <button type="button" class="cm-btn" data-cm="teardown">${ICO.wrench}<span>Dismantle &amp; Stock Parts</span></button>
+        <button type="button" class="cm-btn" data-cm="manifest">${ICO.print}<span>Print Manifest / Pull Sheet</span></button>
+        <button type="button" class="cm-btn" data-cm="lifecycle">${ICO.layers}<span>Open Lifecycle &amp; Parts</span></button>
+      </div>` : ""}
+      <div class="cm-sep"></div>
+      <div class="cm-sec">
+        <button type="button" class="cm-btn" data-cm="edit">${ICO.edit}<span>Edit Details &amp; Specs</span></button>
+        <button type="button" class="cm-btn" data-cm="photos">${ICO.cam}<span>Add / Manage Photos</span><em>${c.photos.length}</em></button>
+        <button type="button" class="cm-btn" data-cm="spot">${ICO.spot}<span>Set Yard Spot…</span>${c.yard_spot ? `<em>${esc(c.yard_spot)}</em>` : ""}</button>
+        <button type="button" class="cm-btn" data-cm="clear" aria-pressed="${Boolean(c.row.cleared)}">${ICO.check}<span>Cleared to Sell</span><em class="${c.row.cleared ? "on" : ""}">${c.row.cleared ? "Yes" : "No"}</em></button>
+        <button type="button" class="cm-btn" data-cm="copy">${ICO.link}<span>Copy Direct Link</span></button>
+      </div>
+      <div class="cm-sep"></div>
+      <div class="cm-sec">
+        <button type="button" class="cm-btn del" data-cm="remove">${ICO.trash}<span>Remove Car…</span></button>
+      </div>`;
+    m.matches(":popover-open") && m.hidePopover();
+    m.showPopover();
+    const r = anchor.getBoundingClientRect();
+    const mw = m.offsetWidth || 256, mh = m.offsetHeight || 360;
+    const left = Math.max(8, Math.min(r.right - mw, innerWidth - mw - 8));
+    const below = r.bottom + 6;
+    const top = below + mh <= innerHeight - 8 ? below : Math.max(8, Math.min(r.top - mh - 6, innerHeight - mh - 8));
+    m.style.left = left + "px";
+    m.style.top = top + "px";
+  }
+
+  function handleCardAction(btn) {
+    if (!L.editor) return;
+    const cid = btn.dataset.cid || btn.closest("[data-cid]")?.dataset.cid || btn.closest("[data-id]")?.dataset.id;
+    const car = cid && CARS.find(x => x.id === cid);
+    if (!car) return;
+    const act = btn.dataset.cact;
+    if (act === "move") {
+      btn.disabled = true;
+      moveYard(car, !car.sheet_match?.yard_id, true).finally(() => { if (btn.isConnected) btn.disabled = false; });
+    } else if (act === "photos") {
+      tab = "Photos";
+      open(car);
+    } else if (act === "remove") {
+      confirmRemoveCar(car);
+    } else if (act === "menu") {
+      openCardMenu(car, btn);
+    }
+  }
+
   L.img = (f, size) => file.has(f) ? store(file.get(f)[size + "_path"]) : "";
   const asking = c => money?.get(c.id)?.asking;
   L.chips = c => (c.row.path ? `<span class="chip path">${esc(c.row.path)}</span>` : "") + (window.VAL ? VAL.chips(c) : "") + (c.row.stage !== "In yard" ? `<span class="chip info">${esc(c.row.stage)}</span>` : "") + (c.row.cleared ? `<span class="chip good">Cleared to sell</span>` : "") + (asking(c) != null ? `<span class="chip info">Asking ${dollars(asking(c))}</span>` : "") + (c.yard_spot ? `<span class="chip">Spot ${esc(c.yard_spot)}</span>` : "");
@@ -263,6 +444,13 @@ window.LIVE = (() => {
     const n = {"Photos": ph.length, "To do": todo || ""}, sec = (t, html) => `<section role="tabpanel" aria-label="${t}" data-tab="${t}"${t === tab ? "" : " hidden"}>${html}</section>`;
     const boxes = (names, cls) => names.map(x => box(c, F_AT[x], x === "VIN" ? "mono two" : cls)).join("");
     const isOwned = Boolean(c.sheet_match?.yard_id);
+    const useLcStage = Boolean(ed && window.LC?.ready && isOwned);
+    const lcSt = useLcStage ? window.LC?.getStageInfo?.(c.id) : null;
+    const lcStId = lcSt?.id || lcSt?.stage || "in_yard";
+    const lcStLabel = (typeof lcSt === "string" ? lcSt : (lcSt?.label || lcSt?.short)) || r.stage || "In Yard";
+    const stageCtrl = useLcStage
+      ? `<div class="fv wide lc-ovstage"><span>Lifecycle Stage</span><div class="lc-ovstage-row"><span class="lc-sbadge st-${esc(lcStId)}">${esc(lcStLabel)}</span><button type="button" class="ib" data-go="Lifecycle" style="height:34px;font-size:12.5px">Manage Stage &amp; Parts &rarr;</button></div></div>`
+      : `<label class="fv sel"><span>Stage</span><select id="lStage">${opts(STAGES, r.stage)}</select></label>`;
     const decide = ed ? `<div class="box"><h3>What happens to this car</h3>
         <div class="row" style="justify-content:space-between;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)">
           <span style="font-size:12.5px;font-weight:650;color:var(--mute)">Inventory Yard</span>
@@ -272,9 +460,9 @@ window.LIVE = (() => {
           </div>
         </div>
         <div class="seg" id="lPath" role="group" aria-label="Path">${PATHS.map(p => `<button type="button" aria-pressed="${p === r.path}">${p}</button>`).join("")}</div>
-        <div class="fgrid" style="margin-top:12px"><label class="fv sel"><span>Stage</span><select id="lStage">${opts(STAGES, r.stage)}</select></label>${boxes(GROUPS["In the yard"])}</div>
+        <div class="fgrid" style="margin-top:12px">${stageCtrl}${boxes(GROUPS["In the yard"])}</div>
         <label class="ck"><input type="checkbox" id="lClear"${r.cleared ? " checked" : ""}> Cleared to sell (paperwork done)</label></div>
-      <div class="box"><h3>Money <small>only editors see this</small></h3>${money ? `<div class="fgrid">${MONEY.map((_, k) => box(c, "m" + k, k === 4 ? "wide" : "")).join("")}</div>${profit(c)}` : `<p class="hint" style="margin:0">Run setup2.sql in Supabase to switch on prices.</p>`}</div>` : "";
+      <div class="box"><h3>Money <small>only editors see this</small></h3>${money ? `<div class="fgrid">${MONEY.map((_, k) => box(c, "m" + k, k === 4 ? "wide" : "")).join("")}</div>${profit(c)}` : `<p class="hint" style="margin:0">Run setup6_phase1_yard_os.sql in Supabase to switch on prices.</p>`}</div>` : "";
     const vinFix = ed && c.vin.check_digit === "pass" ? `<button type="button" class="ib" id="lFill">Fill blanks from VIN</button>` : "";
     const overview = `<div class="split"><div>
         ${ph.length ? `<div class="viewer"><img class="big" id="big" alt=""><button class="nav prev" id="pPh" aria-label="Previous photo">&lsaquo;</button><button class="nav next" id="nPh" aria-label="Next photo">&rsaquo;</button><span class="cap" id="cap"></span><a class="open" id="openFull" target="_blank" rel="noopener">Full size</a></div>
@@ -346,15 +534,12 @@ window.LIVE = (() => {
     q(".db").onchange = e => { const k = e.target.dataset.k; if (k && e.target.tagName === "SELECT") Promise.resolve(K[k].save(id, e.target.value)).then(() => toast("Saved"), err => { toast(why(err)); redraw(cur); }); };
     $("lScope").onclick = e => {
       const b = e.target.closest("button[data-sc]"); if (!b) return;
-      const wantIn = b.dataset.sc === "in";
-      if (wantIn === Boolean(c.sheet_match?.yard_id)) return;
-      saveData(id, d => { d.sheet_match = { ...(d.sheet_match || {}), yard_id: wantIn ? id : null, basis: wantIn ? "marked Our Owned in app" : "moved to Other Yard in app" }; })
-        .then(() => toast(wantIn ? "Moved to Our Owned" : "Moved to Other Yard"), err => { toast(why(err)); redraw(cur); });
+      moveYard(c, b.dataset.sc === "in", true);
     };
     $("lPath").onclick = e => { const b = e.target.closest("button"); if (b) quick(id, {path: b.textContent === c.row.path ? null : b.textContent}); };
-    $("lStage").onchange = e => quick(id, {stage: e.target.value});
+    if ($("lStage")) $("lStage").onchange = e => quick(id, {stage: e.target.value});
     $("lClear").onchange = e => quick(id, {cleared: e.target.checked});
-    $("lDrop").onclick = () => { if (confirm(`Remove this ${ymm(c) || "car"} from the catalogue?`)) save(id, () => ({removed_at: new Date().toISOString()}), true).then(() => { dlg.close(); load(CARS.filter(x => x.id !== id)); toast("Car removed", "Undo", () => quick(id, {removed_at: null}, "Car is back")); }, e => toast(why(e))); };
+    $("lDrop").onclick = () => confirmRemoveCar(c);
     if ($("lFill")) $("lFill").onclick = async e => {
       e.target.disabled = true;
       try {
@@ -430,7 +615,7 @@ window.LIVE = (() => {
         if (diff.length) out.push(`<li><span>${esc(new Date(h.at).toLocaleString("en-CA", {dateStyle: "medium", timeStyle: "short"}))} · ${esc(h.who || "Supabase")}</span>${diff.map(line).join("<br>")}</li>`);
       });
       el.className = ""; el.innerHTML = out.length ? `<ul class="hist">${out.join("")}</ul>` : `<p class="hint">No changes yet. Every edit from now on shows up here with who made it.</p>`;
-    } catch (e) { if (el.isConnected) el.textContent = /find the function|schema cache/i.test(e.message) ? "Run setup2.sql in Supabase to see the history here." : why(e); }
+    } catch (e) { if (el.isConnected) el.textContent = /find the function|schema cache/i.test(e.message) ? "Run setup6_phase1_yard_os.sql in Supabase to see the history here." : why(e); }
   }
 
   // ---- add a car
@@ -515,8 +700,15 @@ window.LIVE = (() => {
     if (L.editor && window.VAL?.ready) return VAL.renderTable(list, pick, PATHS, STAGES, money, asking);
     if (sortBy) { const k = SORTS[sortBy.col]; list.sort((a, b) => { const x = k(a), y = k(b); return (x < y ? -1 : x > y ? 1 : 0) * sortBy.dir; }); }
     const heads = Object.keys(SORTS).filter(h => (h !== "Asking" || money) && h !== "Est. Net");
+    const stageCell = c => {
+      if (L.editor && window.LC?.ready && c.sheet_match?.yard_id) {
+        const st = window.LC.getStageInfo?.(c.id);
+        return `<span class="lc-sbadge st-${esc(st?.id || "in_yard")}" title="Managed in Lifecycle">${esc(st?.short || st?.label || c.row.stage)}</span>`;
+      }
+      return pick("tStage", STAGES, c.row.stage);
+    };
     return `<div class="twrap"><table class="inv"><thead><tr><th></th>${heads.map(h => `<th aria-sort="${sortBy?.col === h ? (sortBy.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-sort="${h}">${h}</button></th>`).join("")}</tr></thead><tbody>${list.map(c => `<tr data-id="${esc(c.id)}"><td class="tp">${hero(c) ? `<img loading="lazy" src="${img(hero(c), "thumb")}" alt="">` : ""}</td>
-      <td><button type="button" class="tid">${esc(ymm(c))}</button><small>${esc([c.colour, c.plate, c.vin.v].filter(Boolean).join(" · "))}</small></td><td>${pick("tPath", PATHS, c.row.path, true)}</td><td>${pick("tStage", STAGES, c.row.stage)}</td><td>${esc(c.yard_spot)}</td>${money ? `<td>${asking(c) != null ? dollars(asking(c)) : ""}</td>` : ""}<td>${goodN(c)} of ${c.parts.length}</td><td>${c.need.all.length || "Done"}</td><td>${esc(new Date(c.row.updated_at).toLocaleDateString("en-CA", {month: "short", day: "numeric"}))}</td></tr>`).join("")}</tbody></table></div>`;
+      <td><button type="button" class="tid">${esc(ymm(c))}</button><small>${esc([c.colour, c.plate, c.vin.v].filter(Boolean).join(" · "))}</small></td><td><div class="val-decrow">${pick("tPath", PATHS, c.row.path, true)}${L.menuBtn(c)}</div></td><td>${stageCell(c)}</td><td>${esc(c.yard_spot)}</td>${money ? `<td>${asking(c) != null ? dollars(asking(c)) : ""}</td>` : ""}<td>${goodN(c)} of ${c.parts.length}</td><td>${c.need.all.length || "Done"}</td><td>${esc(new Date(c.row.updated_at).toLocaleDateString("en-CA", {month: "short", day: "numeric"}))}</td></tr>`).join("")}</tbody></table></div>`;
   };
   L.after = () => {
     window.VAL && VAL.renderHeader();
@@ -527,8 +719,10 @@ window.LIVE = (() => {
     $("lBulk").querySelectorAll("select,.need1").forEach(x => x.disabled = !picked?.size);
   };
   const setPicked = p => { picked = p; $("lSel").setAttribute("aria-pressed", !!p); L.after(); };
-  async function bulk(patch, what) {
-    const ids = [...picked], bad = []; let n = 0; if (ids.length > 1 && !confirm(`${what} on ${ids.length} cars?`)) return;
+  async function bulk(patch, what, onlyIds, skipConfirm) {
+    const ids = onlyIds ? [...onlyIds] : [...picked], bad = []; let n = 0;
+    if (!ids.length) return;
+    if (!skipConfirm && ids.length > 1 && !confirm(`${what} on ${ids.length} cars?`)) return;
     toast(`Changing ${ids.length} cars…`, 0, 0, true);
     const got = new Map(), todo = [...ids];
     await Promise.all(Array.from({length: 4}, async () => { for (let id; id = todo.shift();) { try { got.set(id, await save(id, patch, true)); n++; } catch (e) { bad.push(id); } } }));
@@ -538,7 +732,7 @@ window.LIVE = (() => {
 
   // ---- export
   function saveFile(name, text, type) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
-  const cell = v => { v = String(v ?? ""); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; }; // ' stops a spreadsheet running text as a formula
+  const cell = v => { v = String(v ?? ""); if (/^[\s\t\r\n]*[=+\-@]|^[\t\r]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; }; // ' stops a spreadsheet running text as a formula
   const COLS = () => [["Path", c => c.row.path], ["Stage", c => c.row.stage], ["Cleared to sell", c => c.row.cleared ? "Yes" : "No"], ["In sheet", c => c.sheet_match.yard_id ? "Yes" : "No"],
     ...FIELDS.map(([l, get]) => [l, get]), ["VIN check", c => c.vin.check_digit], ["Sell whole?", c => c.sell_whole], ["Parts likely good", goodN], ["Photos", c => c.photos.length], ["Photos still to take", c => c.need.all.join("; ")], ["Jobs", c => c.ask.join("; ")], ["Notes", c => c.row.notes],
     ...(money ? MONEY.map(([l, col]) => [l, c => money.get(c.id)?.[col]]) : []), ["Last changed", c => c.row.updated_at]];
@@ -611,12 +805,113 @@ window.LIVE = (() => {
     $("lSel").onclick = () => setPicked(picked ? null : new Set());
     $("lAll").onclick = () => setPicked(new Set(list.map(c => c.id))); $("lStop").onclick = () => setPicked(null);
     $("bPath").onchange = e => { const v = e.target.value; e.target.value = ""; if (v) bulk(() => ({path: v}), `Set ${v}`); };
-    $("bStage").onchange = e => { const v = e.target.value; e.target.value = ""; if (v) bulk(() => ({stage: v}), `Set ${v}`); };
+    $("bStage").onchange = e => {
+      const v = e.target.value; e.target.value = ""; if (!v) return;
+      if (window.LC?.ready) {
+        const ids = [...picked], owned = [], otherIds = [];
+        for (const id of ids) (CARS.find(c => c.id === id)?.sheet_match?.yard_id ? owned : otherIds).push(id);
+        if (!otherIds.length) return toast("Stage for Our Owned cars is managed in Lifecycle / Pipeline.");
+        if (owned.length) {
+          if (!confirm(`Set ${v} on ${otherIds.length} Other Yard car${otherIds.length === 1 ? "" : "s"}? (${owned.length} Our Owned car${owned.length === 1 ? "" : "s"} skipped — Lifecycle owns stage.)`)) return;
+          return bulk(() => ({stage: v}), `Set ${v}`, otherIds, true);
+        }
+      }
+      bulk(() => ({stage: v}), `Set ${v}`);
+    };
     $("bClear").onclick = () => bulk(() => ({cleared: true}), "Mark cleared to sell");
-    $("bSpot").onclick = () => { const v = prompt("Yard spot for these cars:"); if (v?.trim()) bulk(row => ({data: {...row.data, yard_spot: v.trim()}}), `Set spot ${v.trim()}`); };
+    $("bSpot").onclick = () => picked?.size && openSpotModal({ mode: "bulk", ids: [...picked] });
+    const bulkYard = async wantIn => {
+      if (!picked?.size) return;
+      const ids = [...picked];
+      await bulk(row => ({data: {...row.data, sheet_match: {...(row.data.sheet_match || {}), yard_id: wantIn ? row.id : null, basis: wantIn ? "moved to Our Yard (bulk)" : "moved to Other Yard (bulk)"}}}), wantIn ? "Move to Our Yard" : "Move to Other Yard");
+      if (wantIn) {
+        try {
+          await sb.from("vehicle_lifecycle").upsert(ids.map(car_id => ({car_id, lifecycle_stage: "in_yard"})), {onConflict: "car_id", ignoreDuplicates: true});
+          if (window.LC) await LC.refresh();
+        } catch {}
+        load(CARS);
+      }
+    };
+    $("bToOur").onclick = () => bulkYard(true);
+    $("bToOther").onclick = () => bulkYard(false);
+    document.addEventListener("click", e => {
+      const b = e.target.closest("[data-cact]");
+      if (!b) return;
+      e.stopPropagation();
+      e.preventDefault();
+      handleCardAction(b);
+    }, true);
+    $("lCardMenu").addEventListener("toggle", e => { if (e.newState === "closed") menuCarId = null; });
+    $("lCardMenu").onclick = e => {
+      const b = e.target.closest("[data-cm]");
+      if (!b) return;
+      const car = menuCarId && CARS.find(x => x.id === menuCarId);
+      $("lCardMenu").hidePopover();
+      if (!car) return;
+      const act = b.dataset.cm;
+      if (act === "move") moveYard(car, !car.sheet_match?.yard_id, true);
+      else if (act === "path") { const v = b.dataset.v; quick(car.id, {path: v === car.row.path ? null : v}, v === car.row.path ? "Path cleared" : `Path: ${v}`); }
+      else if (act === "teardown") window.LC?.openWholeCarTeardown?.(car);
+      else if (act === "manifest") window.LC?.printManifest?.(car);
+      else if (act === "lifecycle") { tab = "Lifecycle"; open(car); }
+      else if (act === "edit") { tab = "Overview"; open(car); }
+      else if (act === "photos") { tab = "Photos"; open(car); }
+      else if (act === "spot") openSpotModal({ mode: "single", car });
+      else if (act === "clear") quick(car.id, {cleared: !car.row.cleared}, car.row.cleared ? "Unmarked cleared" : "Marked cleared to sell");
+      else if (act === "copy") copyCarLink(car);
+      else if (act === "remove") confirmRemoveCar(car);
+    };
+    $("lRmNo").onclick = () => $("lRmDlg").close();
+    $("lRmDlg").addEventListener("click", e => { if (e.target.id === "lRmDlg") $("lRmDlg").close(); });
+    $("lRmGo").onclick = async () => {
+      if (!rmTarget) return;
+      const c = rmTarget, id = c.id;
+      $("lRmGo").disabled = true;
+      try {
+        await save(id, () => ({removed_at: new Date().toISOString()}), true);
+        $("lRmDlg").close();
+        if ($("dlg").open && cur?.id === id) $("dlg").close();
+        load(CARS.filter(x => x.id !== id));
+        toast(`Removed ${ymm(c) || id}`, "Undo", () => quick(id, {removed_at: null}, `${ymm(c) || id} restored`));
+      } catch (e) {
+        $("lRmGo").disabled = false;
+        toast(why(e));
+      }
+    };
+    $("lSpotNo").onclick = () => $("lSpotDlg").close();
+    $("lSpotDlg").addEventListener("click", e => { if (e.target.id === "lSpotDlg") $("lSpotDlg").close(); });
+    $("lSpotClr").onclick = async () => {
+      if (spotTarget?.mode !== "single") return;
+      const id = spotTarget.car.id;
+      $("lSpotDlg").close();
+      await saveData(id, d => d.yard_spot = null).then(() => toast("Yard spot cleared"), e => toast(why(e)));
+    };
+    $("lSpotF").onsubmit = async e => {
+      e.preventDefault();
+      if (!spotTarget) return;
+      const v = $("lSpotIn").value.trim() || null;
+      $("lSpotGo").disabled = true;
+      try {
+        if (spotTarget.mode === "single") {
+          await saveData(spotTarget.car.id, d => d.yard_spot = v);
+          $("lSpotDlg").close();
+          toast(v ? `Yard spot: ${v}` : "Yard spot cleared");
+        } else if (v) {
+          const ids = spotTarget.ids;
+          $("lSpotDlg").close();
+          await bulk(row => ({data: {...row.data, yard_spot: v}}), `Set spot ${v}`, ids, true);
+        } else {
+          $("lSpotGo").disabled = false;
+        }
+      } catch (err) {
+        $("lSpotGo").disabled = false;
+        toast(why(err));
+      }
+    };
     grid.addEventListener("click", e => {
       const vs = e.target.closest("[data-vtsort]"); if (vs) return window.VAL?.handleTableSort(vs.dataset.vtsort);
       const s = e.target.closest("[data-sort]"); if (s) { const col = s.dataset.sort; sortBy = {col, dir: sortBy?.col === col ? -sortBy.dir : 1}; return render(); }
+      if (e.target.closest(".cact-bar,[data-cact]")) return;
       const el = e.target.closest("[data-id]"); if (!el || e.target.closest("select")) return;
       if (picked) { e.stopImmediatePropagation(); picked.delete(el.dataset.id) || picked.add(el.dataset.id); L.after(); }
       else {
@@ -627,10 +922,20 @@ window.LIVE = (() => {
         }
       }
     }, true);
-    grid.addEventListener("change", e => { const id = e.target.closest("[data-id]")?.dataset.id; if (id) quick(id, e.target.className === "tPath" ? {path: e.target.value || null} : {stage: e.target.value}, "Saved").then(render); });
+    grid.addEventListener("change", e => {
+      const id = e.target.closest("[data-id]")?.dataset.id; if (!id) return;
+      if (e.target.classList.contains("tStage") && window.LC?.ready && CARS.find(c => c.id === id)?.sheet_match?.yard_id) {
+        toast("Stage for Our Owned cars is managed in Lifecycle.");
+        return render();
+      }
+      quick(id, e.target.classList.contains("tPath") ? {path: e.target.value || null} : {stage: e.target.value}, "Saved").then(render);
+    });
     grid.innerHTML = `<div class="empty">Loading cars…</div>`;
     window.VAL && VAL.init({sb, esc, toast, why, redraw, openCar: c => open(c), quick, getCars: () => CARS, isEditor: () => L.editor, hero, img, diagram, render});
-    window.LC && LC.init({sb, esc, toast, why, redraw, openCarTab: (c, t) => { tab = t; open(c); }, getCars: () => CARS, isEditor: () => L.editor, hero, img, render});
+    window.LC && LC.init({sb, esc, toast, why, redraw, openCarTab: (c, t) => { tab = t; open(c); }, getCars: () => CARS, isEditor: () => L.editor, hero, img, render,
+      syncCarStage: (carId, stage) => save(carId, () => ({stage}), false).catch(() => {}),
+      getLaborRate: () => window.VAL?.getLaborRate?.() ?? 45,
+      getPaidCost: carId => Number(money?.get(carId)?.paid || 0)});
     try {
       const {data: {session}} = await sb.auth.getSession();
       setUser(session, session && must(await sb.rpc("am_editor")));
@@ -639,6 +944,7 @@ window.LIVE = (() => {
         $("fSort").value = "val";
       }
       await refresh(); openHash();
+      if (L.editor) window.LC?.subscribeRealtime?.();
       if (!CARS.length) grid.innerHTML = `<div class="empty">${L.editor ? "Empty so far. Press “Move the old catalogue in” to start." : "No cars here yet."}</div>`;
     } catch (e) { grid.innerHTML = `<div class="empty">${/find the (table|function)|schema cache/i.test(e.message) ? "The database isn't set up yet: run setup.sql in Supabase." : "Couldn't load the cars: " + esc(why(e))}</div>`; }
     // Coming back to the page picks up what others changed; never while a car is open.
@@ -652,7 +958,10 @@ window.LIVE = (() => {
     $("fSort").insertAdjacentHTML("afterend", `<button type="button" class="ib" id="lMoreF" aria-expanded="false">More filters</button>`);
     $("count").insertAdjacentHTML("afterend", `<span class="tools"><button type="button" class="ib" id="lSel" aria-pressed="false" hidden>Select</button><span class="seg2" id="lView" role="group" aria-label="View"><button type="button" data-v="cards">Cards</button><button type="button" data-v="table">Table</button></span></span>`);
     document.body.insertAdjacentHTML("beforeend", `<div id="toast" popover="manual"></div>
-      <div id="lBulk" role="region" aria-label="Change selected cars" hidden><b id="lN"></b><select id="bPath" aria-label="Set path"><option value="">Set path…</option>${opts(PATHS)}</select><select id="bStage" aria-label="Set stage"><option value="">Set stage…</option>${opts(STAGES)}</select><button type="button" class="ib need1" id="bSpot">Set spot</button><button type="button" class="ib need1" id="bClear">Cleared to sell</button><button type="button" class="ib" id="lAll">Select all showing</button><button type="button" class="ib" id="lStop">Done</button></div>
+      <div id="lBulk" role="region" aria-label="Change selected cars" hidden><b id="lN"></b><select id="bPath" aria-label="Set path"><option value="">Set path…</option>${opts(PATHS)}</select><select id="bStage" aria-label="Set stage"><option value="">Set stage…</option>${opts(STAGES)}</select><button type="button" class="ib need1" id="bToOur">&rarr; Our Yard</button><button type="button" class="ib need1" id="bToOther">&rarr; Other Yard</button><button type="button" class="ib need1" id="bSpot">Set spot</button><button type="button" class="ib need1" id="bClear">Cleared to sell</button><button type="button" class="ib" id="lAll">Select all showing</button><button type="button" class="ib" id="lStop">Done</button></div>
+      <div id="lCardMenu" popover role="menu" aria-label="Vehicle actions"></div>
+      <dialog id="lSpotDlg" class="small" aria-labelledby="lSpotT"><h2 id="lSpotT">Yard spot</h2><p id="lSpotSub"></p><form id="lSpotF" style="display:grid;gap:12px"><label style="display:grid;gap:4px;font-size:13px;color:var(--mute)">Location / Row / Bay<input id="lSpotIn" autocomplete="off" placeholder="e.g. Row B-12, Bay 2, North Fence" style="font:inherit;font-size:16px;color:var(--ink);width:100%;min-height:42px;border:1px solid var(--line2);border-radius:10px;padding:8px 10px;background:#fff"></label><div class="row" style="margin:0;justify-content:flex-end"><button type="button" class="ib" id="lSpotClr" style="margin-right:auto" hidden>Clear spot</button><button type="button" class="ib" id="lSpotNo">Cancel</button><button class="ib pri" id="lSpotGo">Save spot</button></div></form></dialog>
+      <dialog id="lRmDlg" class="small" aria-labelledby="lRmT"><h2 id="lRmT">Remove car from catalogue?</h2><p id="lRmSub"></p><div class="row" style="margin:0;justify-content:flex-end"><button type="button" class="ib" id="lRmNo">Cancel</button><button type="button" class="ib del-pri" id="lRmGo">Remove car</button></div></dialog>
       <input type="file" id="lCamIn" accept="image/*" capture="environment" hidden><input type="file" id="lPickIn" accept="image/*" multiple hidden>
       <dialog id="auth" class="small" aria-labelledby="aT"><h2 id="aT">Sign in to edit</h2><form id="aForm" style="display:grid;gap:12px"><label>Email<input id="aMail" type="email" autocomplete="username" required></label><label>Password<input id="aPass" type="password" autocomplete="current-password" required></label><p class="err" id="aErr" role="alert"></p><div class="row" style="margin:0"><button class="ib pri" id="aGo">Sign in</button><button type="button" class="ib" id="aNo">Cancel</button></div></form></dialog>
       <dialog id="move" class="small" aria-labelledby="mT"><h2 id="mT">Move the old catalogue in</h2><p>Copies the cars and photos from Maz's link into this one. Best on a computer with good internet. If it stops, press the button again and it carries on.</p><progress id="mBar" value="0" max="1"></progress><p id="mSay" role="status">Start with 3 cars to check it works.</p><div class="row" style="margin:0"><button class="ib pri" id="mTry">Move 3 cars</button><button class="ib" id="mAll">Move everything</button><button class="ib" id="mStop">Stop / close</button></div></dialog>`);

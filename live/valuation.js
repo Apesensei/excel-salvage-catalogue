@@ -391,7 +391,7 @@ window.VAL = (() => {
           <td class="num" style="color:var(--good)">${e ? `<b>${CAD(e.netDismantle)}</b><small>Gross ${CAD(e.grossMid)}</small>` : "<span style='color:var(--faint)'>—</span>"}</td>
           <td class="num" style="color:${e?.flipViable ? "var(--info)" : "var(--faint)"}">${e?.flipViable ? `<b>${CAD(e.flipNetMid)}</b>` : "N/A"}</td>
           <td>${e ? `<span class="chip ${e.reuseCount > 1 ? "info" : ""}">${e.reuseCount > 1 ? `Dup ×${e.reuseCount}` : "Unique"}</span>` : "—"}</td>
-          <td class="val-dec">${pick("tPath", PATHS, c.row.path, true)}</td>
+          <td class="val-dec"><div class="val-decrow">${pick("tPath", PATHS, c.row.path, true)}${window.LIVE?.menuBtn?.(c) || ""}</div></td>
         </tr>`;
       }).join("")}</tbody>
     </table></div>`;
@@ -474,6 +474,7 @@ window.VAL = (() => {
           <span>Decision Gauge &amp; Price Bars &rarr;</span>
         </div>
       </div>
+      ${window.LIVE?.cardBar?.(c) || ""}
     </article>`;
   }
 
@@ -486,7 +487,7 @@ window.VAL = (() => {
       return;
     }
     const cars = ctx.getCars();
-    const evals = cars.map(c => ({ c, e: evalCar(c) })).filter(x => x.e);
+    const evals = cars.filter(c => c.sheet_match?.yard_id).map(c => ({ c, e: evalCar(c) })).filter(x => x.e);
     const totalBase = evals.reduce((s, x) => s + Math.max(x.e.scrapWhole, x.e.netDismantle), 0);
     const totalFlipUp = evals.reduce((s, x) => s + ((x.e.verdict === "flip" || x.e.verdict === "test") ? Math.max(0, x.e.flipNetMid - Math.max(x.e.scrapWhole, x.e.netDismantle)) : 0), 0);
     const totalScrap = evals.reduce((s, x) => s + x.e.scrapWhole, 0);
@@ -943,5 +944,5 @@ window.VAL = (() => {
     return !error && data?.length ? data[0] : null;
   }
 
-  return { init, refresh, get ready() { return ready; }, hasValuation, evalCar, chips, card, match, resetFilters, hasActiveFilter, renderHeader, renderTable, handleTableSort, searchHit, sortScore, renderValuationTab, renderInterchangeTab, bind, checkNewCarFamily };
+  return { init, refresh, get ready() { return ready; }, getLaborRate: () => ECON.laborRate, hasValuation, evalCar, chips, card, match, resetFilters, hasActiveFilter, renderHeader, renderTable, handleTableSort, searchHit, sortScore, renderValuationTab, renderInterchangeTab, bind, checkNewCarFamily };
 })();

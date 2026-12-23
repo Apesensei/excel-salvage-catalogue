@@ -236,8 +236,9 @@ function chips(c) {
 function card(c) {
   if (window.VAL?.card) { const v = VAL.card(c); if (v) return v; }
   const h = hero(c);
-  return `<button class="card" data-id="${esc(c.id)}" aria-label="${esc(ymm(c))}">
-    <div class="ph">${h ? `<img loading="lazy" decoding="async" src="${img(h, "thumb")}" alt="">` : ""}${c.sheet_match.yard_id ? "" : '<span class="ns">Not in sheet</span>'}<span class="n">${c.photos.length} photo${c.photos.length === 1 ? "" : "s"}</span></div>
+  const badge = document.body.classList.contains("has-val") ? "Other Yard" : "Not in sheet";
+  return `<article class="card" data-id="${esc(c.id)}" tabindex="0" role="button" aria-label="${esc(ymm(c))}">
+    <div class="ph">${h ? `<img loading="lazy" decoding="async" src="${img(h, "thumb")}" alt="">` : ""}${c.sheet_match.yard_id ? "" : `<span class="ns">${badge}</span>`}<span class="n">${c.photos.length} photo${c.photos.length === 1 ? "" : "s"}</span></div>
     <div class="cb">
       <div class="ymm">${esc(ymm(c))}</div>
       <div class="sub">${esc([c.decoded.trim, specLine(c), c.decoded.drive].filter(Boolean).join(" · ")) || "&nbsp;"}</div>
@@ -248,7 +249,7 @@ function card(c) {
       ${fPhoto.value ? `<div class="shoot"><b>Shoot:</b>${shots(c)}</div>` : ""}
       <div class="pbar">${partBar(c)}</div>
       <div class="plegend">${goodN(c)} of ${c.parts.length} parts likely good</div>
-    </div></button>`;
+    </div>${window.LIVE?.cardBar?.(c) || ""}</article>`;
 }
 
 let list = [], cur = null, pi = 0;
@@ -366,8 +367,8 @@ $("stats").onclick = e => { const el = e.target.closest(".stat"); if (!el) retur
   F.forEach(id => $(id).value = base(id)); new URLSearchParams(el.dataset.f).forEach((v, id) => $(id).value = v); render(); };
 [...F, "fSort"].forEach(id => $(id).addEventListener("input", render));
 $("reset").onclick = () => { F.forEach(id => $(id).value = base(id)); window.VAL?.resetFilters(); render(); };
-grid.addEventListener("click", e => { const el = e.target.closest(".card"); el && open(CARS.find(c => c.id === el.dataset.id)); });
-grid.addEventListener("keydown", e => { if (e.key !== "Enter" && e.key !== " ") return; const el = e.target.closest(".card[data-id]"); if (el && el.tagName !== "BUTTON") { e.preventDefault(); el.click(); } });
+grid.addEventListener("click", e => { if (e.target.closest(".cact-bar,[data-cact],select,a")) return; const el = e.target.closest(".card"); el && open(CARS.find(c => c.id === el.dataset.id)); });
+grid.addEventListener("keydown", e => { if (e.key !== "Enter" && e.key !== " ") return; if (e.target.closest(".cact-bar,[data-cact],button,select,input,a")) return; const el = e.target.closest(".card[data-id]"); if (el && el.tagName !== "BUTTON") { e.preventDefault(); el.click(); } });
 $("dlg").addEventListener("click", e => { if (e.target.id === "dlg") $("dlg").close(); });
 $("dlg").addEventListener("close", () => history.replaceState(null, "", location.pathname + location.search));
 document.addEventListener("keydown", e => {
