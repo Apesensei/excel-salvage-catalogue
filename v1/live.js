@@ -886,7 +886,7 @@ window.LIVE = (() => {
   }
   L.start = async () => {
     document.title = "Excel Auto Salvage · Live catalogue"; document.body.classList.add("is-live");
-    document.querySelector(".tag").textContent = "Halifax, NS · Salvage & Parts";
+    document.querySelector(".tag").textContent = "V1.0 · Full 86-Car Parts Audit";
     document.querySelector(".lede")?.remove();
     document.querySelector(".links").className = "lbtns";
     document.querySelector(".lbtns").innerHTML = `<button class="ib pri" id="lAdd" hidden>+ Add car</button><button class="ib" id="lIn" hidden>Sign in to edit</button><button class="ib" id="lMove" hidden>Move the old catalogue in</button>
