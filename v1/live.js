@@ -155,7 +155,7 @@ window.LIVE = (() => {
         if (car?.sheet_match?.yard_id) {
           const acq = Math.max(0, Number(v) || 0);
           try {
-            const {error: lcErr} = await sb.from("vehicle_lifecycle").upsert({car_id: id, acquisition_cost_cad: acq, updated_at: new Date().toISOString()}, {onConflict: "car_id"});
+            const {error: lcErr} = await sb.from("vehicle_lifecycle_v1").upsert({car_id: id, acquisition_cost_cad: acq, updated_at: new Date().toISOString()}, {onConflict: "car_id"});
             if (lcErr) toast(why(lcErr));
             else await window.LC.refresh();
           } catch (e) { toast(why(e)); }
@@ -337,12 +337,12 @@ window.LIVE = (() => {
           if (window.VAL?.ready && !window.VAL.hasValuation(id)) {
             const fam = await VAL.checkNewCarFamily(liveCar.decoded?.make, liveCar.decoded?.model, liveCar.decoded?.year || liveCar.decoded?.year_est, null);
             if (fam) {
-              await sb.from("car_valuations").upsert({car_id: id, family_id: fam.family_id, curb_weight_tonnes: 1.5, recommended_path: "Dismantle"}, {onConflict: "car_id", ignoreDuplicates: true});
+              await sb.from("car_valuations_v1").upsert({car_id: id, family_id: fam.family_id, curb_weight_tonnes: 1.5, recommended_path: "Dismantle"}, {onConflict: "car_id", ignoreDuplicates: true});
               await VAL.refresh();
               autoPriced = true;
             }
           }
-          await sb.from("vehicle_lifecycle").upsert({car_id: id, lifecycle_stage: "in_yard"}, {onConflict: "car_id", ignoreDuplicates: true});
+          await sb.from("vehicle_lifecycle_v1").upsert({car_id: id, lifecycle_stage: "in_yard"}, {onConflict: "car_id", ignoreDuplicates: true});
           if (window.LC) await LC.refresh();
         } catch {}
         load(CARS);
@@ -757,10 +757,10 @@ window.LIVE = (() => {
         if (yardScope === "in") {
           try {
             if (matchedFam) {
-              await sb.from("car_valuations").upsert({car_id: id, family_id: matchedFam.family_id, curb_weight_tonnes: 1.5, recommended_path: "Dismantle"}, {onConflict: "car_id"});
+              await sb.from("car_valuations_v1").upsert({car_id: id, family_id: matchedFam.family_id, curb_weight_tonnes: 1.5, recommended_path: "Dismantle"}, {onConflict: "car_id"});
               if (window.VAL) await VAL.refresh();
             }
-            await sb.from("vehicle_lifecycle").upsert({car_id: id, lifecycle_stage: "in_yard"}, {onConflict: "car_id"});
+            await sb.from("vehicle_lifecycle_v1").upsert({car_id: id, lifecycle_stage: "in_yard"}, {onConflict: "car_id"});
             if (window.LC) await LC.refresh();
           } catch {}
         }
@@ -934,7 +934,7 @@ window.LIVE = (() => {
       await bulk(row => ({data: {...row.data, sheet_match: {...(row.data.sheet_match || {}), yard_id: wantIn ? row.id : null, basis: wantIn ? "moved to Our Yard (bulk)" : "moved to Other Yard (bulk)"}}}), wantIn ? "Move to Our Yard" : "Move to Other Yard");
       if (wantIn) {
         try {
-          await sb.from("vehicle_lifecycle").upsert(ids.map(car_id => ({car_id, lifecycle_stage: "in_yard"})), {onConflict: "car_id", ignoreDuplicates: true});
+          await sb.from("vehicle_lifecycle_v1").upsert(ids.map(car_id => ({car_id, lifecycle_stage: "in_yard"})), {onConflict: "car_id", ignoreDuplicates: true});
           if (window.LC) await LC.refresh();
         } catch {}
         load(CARS);
@@ -1044,7 +1044,7 @@ window.LIVE = (() => {
       getView: () => view,
       setView: v => setView(v),
       getStorageUrl: path => store(path),
-      syncCarStage: (carId, stage) => save(carId, () => ({stage}), false).catch(() => {}),
+      syncCarStage: () => {},
       syncPaidCost: (carId, amt) => { const n = Number(amt); return saveMoney(carId, "paid", Number.isFinite(n) && n > 0 ? n : null, true).catch(() => {}); },
       getLaborRate: () => window.VAL?.getLaborRate?.() ?? 45,
       getPaidCost: carId => Number(money?.get(carId)?.paid || 0)});
