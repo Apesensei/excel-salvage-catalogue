@@ -59,25 +59,38 @@ const FIELDS = [
 const cleanVin = v => v.toUpperCase().replace(/[\s-]/g, "");
 const F_AT = Object.fromEntries(FIELDS.map((f, i) => [f[0], "f" + i]));
 const GROUPS = {"Vehicle": ["Year", "Make", "Model", "Trim", "Body", "Colour", "Plate", "VIN", "Paint code"], "Engine and running gear": ["Engine", "Engine code", "Transmission", "Transmission code", "Drive", "Odometer (km)", "Runs?", "Keys"], "In the yard": ["Yard spot", "Arrived on"]};
-const MONEY = [["Paid for it", "paid"], ["Asking price", "asking"], ["Sold for", "sold_for"], ["Sold on", "sold_on", "date"], ["Private notes", "private_notes", "area"]];
+const MONEY = [["Paid / Acquisition", "paid"], ["Asking price", "asking"], ["Sold for", "sold_for"], ["Sold on", "sold_on", "date"], ["Private notes", "private_notes", "area"]];
 const dollars = n => "$" + Number(n).toLocaleString("en-CA", {minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2});
 
 window.LIVE = (() => {
   if (typeof supabase === "undefined" || !window.SB) return {partsFor, vinCheck}; // test_live.mjs loads only the rules
   const sb = supabase.createClient(SB.url, SB.key), store = p => `${SB.url}/storage/v1/object/public/photos/${p.split("/").map(encodeURIComponent).join("/")}`;
   const file = new Map(), queue = [];
-  let busy = 0, done = 0, odd = [], saving = 0, dirty = false, loadedAt = 0, shootType = "front", tab = "Overview";
+  let busy = 0, done = 0, odd = [], saving = 0, dirty = false, loadedAt = 0, shootType = "front", tab = "Summary";
   let money = null; // Map of car id -> prices; null for visitors, or until setup6_phase1_yard_os.sql has been run
-  let picked = null, view = localStorage.view === "table" ? "table" : "cards", sortBy = null;
+  let picked = null, view = ["cards", "table", "kanban"].includes(localStorage.view) ? localStorage.view : "cards", sortBy = null;
   const L = {partsFor, vinCheck, editor: false};
   const must = ({data, error}) => { if (error) throw error; return data; };
   const opts = (list, v, any) => (v && !list.includes(v) ? [v, ...list] : list).map(o => `<option value="${esc(o)}"${o === (v ?? "") ? " selected" : ""}>${esc(o || any || "Not set")}</option>`).join("");
 
   // ---- data
+  const vaMap = new Map(); // V1.0 isolated visual photo audit overlay (V0 public.cars untouched!)
   function toCar(row) {
     const order = new Map((row.data.order || []).map((n, i) => [n, i])), rank = p => order.get(p.name) ?? 1e6;
     const photos = row.photos.filter(p => !p.removed_at).sort((a, b) => rank(a) - rank(b) || a.seq - b.seq).map(p => { file.set(p.name, p); return {file: p.name, type: p.type, added: p.added}; });
-    const c = {...structuredClone(row.data), id: row.id, row, photos, gone: row.photos.filter(p => p.removed_at)}, has = t => photos.some(p => p.added && p.type === t);
+    const baseData = structuredClone(row.data);
+    const vaPatch = vaMap.get(row.id);
+    if (vaPatch) {
+      if (vaPatch.panels) baseData.panels = { ...(baseData.panels || {}), ...vaPatch.panels };
+      if (vaPatch.airbags) baseData.airbags = vaPatch.airbags;
+      if (vaPatch.interior) baseData.interior = vaPatch.interior;
+      if (vaPatch.engine_bay) baseData.engine_bay = vaPatch.engine_bay;
+      if (vaPatch.damage) baseData.damage = vaPatch.damage;
+      if (vaPatch.visual_audit_v2) baseData.visual_audit_v2 = vaPatch.visual_audit_v2;
+      if (vaPatch.odometer_km && !baseData.odometer_km) baseData.odometer_km = vaPatch.odometer_km;
+      if (vaPatch.odometer_note && !baseData.odometer_note) baseData.odometer_note = vaPatch.odometer_note;
+    }
+    const c = {...baseData, id: row.id, row, photos, gone: row.photos.filter(p => p.removed_at)}, has = t => photos.some(p => p.added && p.type === t);
     c.gone.forEach(p => file.set(p.name, p));
     if (order.size && photos[0]) c.cover = photos[0].file; // once the photos have been put in order, the first one is the cover
     if (has("interior") && c.interior.v === "Not photographed") c.interior = {v: "Photographed"};
@@ -87,8 +100,16 @@ window.LIVE = (() => {
   }
   async function refresh() {
     const rows = must(await sb.from("cars").select("*,photos(*)").order("id").limit(1000)); // shortcut: 1,000 cars is Supabase's per-request cap, page the query before then
+    vaMap.clear();
     if (L.editor) {
-      const m = await sb.from("car_money").select("*").limit(1000); money = m.error ? null : new Map(m.data.map(r => [r.car_id, r]));
+      const [m, vaRes] = await Promise.all([
+        sb.from("car_money").select("*").limit(1000),
+        sb.from("car_visual_audit_v1").select("car_id,patch").limit(1000),
+      ]);
+      money = m.error ? null : new Map(m.data.map(r => [r.car_id, r]));
+      if (!vaRes.error && vaRes.data) {
+        for (const r of vaRes.data) if (r.car_id && r.patch) vaMap.set(r.car_id, r.patch);
+      }
       if (window.VAL) await VAL.refresh();
       if (window.LC) await LC.refresh();
     }
@@ -97,16 +118,18 @@ window.LIVE = (() => {
     const moved = rows.filter(r => r.data.moved != null); // the old catalogue had 189 cars; data.moved = how many photos each had
     $("lMove").hidden = !L.editor || moved.length >= 189 && moved.every(r => r.photos.filter(p => !p.added).length >= r.data.moved);
   }
-  const typing = () => $("dlg").querySelector(".fv.on, #lTask:focus, input:focus, textarea:focus") || document.querySelector("dialog[open]:not(#dlg)");
+  const typing = () => $("dlg").querySelector(".fv.on, #lTask:focus, input:focus, textarea:focus, .lc-inline-td") || document.querySelector("dialog[open]:not(#dlg)");
   function put(c) { // one car changed: swap it in. The open car is redrawn in place, unless someone is typing in it.
     const i = CARS.findIndex(x => x.id === c.id), next = [...CARS]; i < 0 ? next.push(c) : next[i] = c;
     load(next);
     if ($("dlg").open && cur?.id === c.id && !$("lForm")) typing() ? cur = c : redraw(c);
   }
   function redraw(c) {
-    const b = $("dlg").querySelector(".db"), top = b.scrollTop, strip = $("thumbs")?.scrollLeft, shown = $("big")?.dataset.f, focus = document.activeElement?.dataset?.k;
-    open(c, true, Math.max(0, c.photos.findIndex(p => p.file === shown)));
-    $("dlg").querySelector(".db").scrollTop = top; if ($("thumbs")) $("thumbs").scrollLeft = strip;
+    if (!c || !$("dlg").open || cur?.id !== c.id || $("lForm")) return;
+    const b = $("dlg").querySelector(".db"), top = b ? b.scrollTop : 0, strip = $("thumbs")?.scrollLeft, shown = $("big")?.dataset.f, focus = document.activeElement?.dataset?.k;
+    open(c, false, Math.max(0, c.photos.findIndex(p => p.file === shown)));
+    const b2 = $("dlg").querySelector(".db"); if (b2) b2.scrollTop = top;
+    if ($("thumbs")) $("thumbs").scrollLeft = strip;
     if (focus) $("dlg").querySelector(`[data-k="${focus}"]`)?.focus({preventScroll: true});
   }
   const getRow = async id => must(await sb.from("cars").select("*,photos(*)").eq("id", id).single());
@@ -122,9 +145,25 @@ window.LIVE = (() => {
     } finally { saving--; }
   }
   const saveData = (id, f, quiet) => save(id, row => { const data = structuredClone(row.data); f(data); return {data}; }, quiet);
-  async function saveMoney(id, col, v) {
+  async function saveMoney(id, col, v, fromLc = false) {
+    if (!money) return;
     saving++;
-    try { money.set(id, must(await sb.from("car_money").upsert({car_id: id, [col]: v}, {onConflict: "car_id"}).select("*").single())); put(CARS.find(c => c.id === id)); } finally { saving--; }
+    try {
+      money.set(id, must(await sb.from("car_money").upsert({car_id: id, [col]: v}, {onConflict: "car_id"}).select("*").single()));
+      if (col === "paid" && !fromLc && window.LC?.ready) {
+        const car = CARS.find(c => c.id === id);
+        if (car?.sheet_match?.yard_id) {
+          const acq = Math.max(0, Number(v) || 0);
+          try {
+            const {error: lcErr} = await sb.from("vehicle_lifecycle_v1").upsert({car_id: id, acquisition_cost_cad: acq, updated_at: new Date().toISOString()}, {onConflict: "car_id"});
+            if (lcErr) toast(why(lcErr));
+            else await window.LC.refresh();
+          } catch (e) { toast(why(e)); }
+        }
+      }
+      const car = CARS.find(c => c.id === id);
+      if (car) put(car);
+    } finally { saving--; }
   }
   const why = e => /fetch|network|load failed/i.test(e.message) ? "No connection, so that wasn't saved. Try again when you have signal." : /JWT|permission|security/i.test(e.message) ? "You're signed out, or this login can't edit. Sign in again." : e.message;
   const quick = (id, patch, msg) => save(id, () => patch).then(() => toast(msg || "Saved"), e => { toast(why(e)); cur && $("dlg").open && !$("lForm") && redraw(cur); });
@@ -198,7 +237,14 @@ window.LIVE = (() => {
   });
   K.n = {label: "Notes (anyone with the link can read these)", get: c => c.row.notes, kind: "area", save: (id, v) => save(id, () => ({notes: v || null}))};
   MONEY.forEach(([label, col, kind = "money"], i) => K["m" + i] = {label, kind, get: c => money?.get(c.id)?.[col], save: (id, v) => {
-    if (kind === "money" && v && !(v = v.replace(/[$,\s]/g, ""), v >= 0)) throw new Error(`${label} needs to be a number`);
+    if (kind === "money") {
+      const s = String(v ?? "").trim();
+      if (!s) return saveMoney(id, col, null);
+      const cleaned = s.replace(/[$,\s]/g, "");
+      const num = Number(cleaned);
+      if (!cleaned || !Number.isFinite(num) || num < 0) throw new Error(`${label} needs to be a number`);
+      return saveMoney(id, col, num);
+    }
     return saveMoney(id, col, v || null);
   }});
   const show = (d, v) => v == null || v === "" ? "" : d.kind === "money" ? dollars(v) : d.kind === "numeric" ? Number(v).toLocaleString("en-CA") : v;
@@ -263,13 +309,14 @@ window.LIVE = (() => {
   L.cardBar = c => {
     if (!L.editor) return "";
     const isOwned = Boolean(c.sheet_match?.yard_id);
-    const label = isOwned ? "Other Yard" : "Move to Our Yard";
-    const title = isOwned ? "Move to Other Yard" : "Claim into Our Yard";
+    const lcAct = isOwned && window.LC?.ready ? (window.LC.cardActionHTML?.(c) || "") : "";
+    const primary = lcAct || (isOwned
+      ? `<button type="button" class="cact-btn" data-cact="teardown" title="Open Teardown &amp; Parts" aria-label="Open Teardown &amp; Parts for ${esc(ymm(c) || c.id)}">${ICO.wrench}<span>Teardown &amp; Parts</span></button>`
+      : `<button type="button" class="cact-btn pri" data-cact="move" title="Claim into Our Yard" aria-label="Claim into Our Yard for ${esc(ymm(c) || c.id)}">${ICO.in}<span>Move to Our Yard</span></button>`);
     return `<div class="cact-bar" data-cid="${esc(c.id)}">
-      <button type="button" class="cact-btn${isOwned ? "" : " pri"}" data-cact="move" title="${title}" aria-label="${title} for ${esc(ymm(c) || c.id)}">${isOwned ? ICO.swap : ICO.in}<span>${label}</span></button>
+      ${primary}
       <div class="cact-r">
         <button type="button" class="cact-ico" data-cact="photos" title="Photos (${c.photos.length})" aria-label="Manage photos for ${esc(ymm(c) || c.id)}">${ICO.cam}</button>
-        <button type="button" class="cact-ico del" data-cact="remove" title="Remove car" aria-label="Remove ${esc(ymm(c) || c.id)}">${ICO.trash}</button>
         <button type="button" class="cact-ico" data-cact="menu" aria-haspopup="menu" title="More actions" aria-label="More actions for ${esc(ymm(c) || c.id)}">${ICO.dots}</button>
       </div>
     </div>`;
@@ -290,12 +337,12 @@ window.LIVE = (() => {
           if (window.VAL?.ready && !window.VAL.hasValuation(id)) {
             const fam = await VAL.checkNewCarFamily(liveCar.decoded?.make, liveCar.decoded?.model, liveCar.decoded?.year || liveCar.decoded?.year_est, null);
             if (fam) {
-              await sb.from("car_valuations").upsert({car_id: id, family_id: fam.family_id, curb_weight_tonnes: 1.5, recommended_path: "Dismantle"}, {onConflict: "car_id", ignoreDuplicates: true});
+              await sb.from("car_valuations_v1").upsert({car_id: id, family_id: fam.family_id, curb_weight_tonnes: 1.5, recommended_path: "Dismantle"}, {onConflict: "car_id", ignoreDuplicates: true});
               await VAL.refresh();
               autoPriced = true;
             }
           }
-          await sb.from("vehicle_lifecycle").upsert({car_id: id, lifecycle_stage: "in_yard"}, {onConflict: "car_id", ignoreDuplicates: true});
+          await sb.from("vehicle_lifecycle_v1").upsert({car_id: id, lifecycle_stage: "in_yard"}, {onConflict: "car_id", ignoreDuplicates: true});
           if (window.LC) await LC.refresh();
         } catch {}
         load(CARS);
@@ -343,7 +390,7 @@ window.LIVE = (() => {
   }
 
   async function copyCarLink(car) {
-    const url = `${location.origin}${location.pathname}#${encodeURIComponent(car.id)}`;
+    const url = `${location.origin}${location.pathname}#car/${encodeURIComponent(car.id)}`;
     try {
       await navigator.clipboard.writeText(url);
       toast(`Link copied (${car.id})`);
@@ -382,7 +429,7 @@ window.LIVE = (() => {
         <div class="cm-lbl">Yard Operations</div>
         <button type="button" class="cm-btn" data-cm="teardown">${ICO.wrench}<span>Dismantle &amp; Stock Parts</span></button>
         <button type="button" class="cm-btn" data-cm="manifest">${ICO.print}<span>Print Manifest / Pull Sheet</span></button>
-        <button type="button" class="cm-btn" data-cm="lifecycle">${ICO.layers}<span>Open Lifecycle &amp; Parts</span></button>
+        <button type="button" class="cm-btn" data-cm="lifecycle">${ICO.layers}<span>Open Teardown &amp; Parts</span></button>
       </div>` : ""}
       <div class="cm-sep"></div>
       <div class="cm-sec">
@@ -416,8 +463,17 @@ window.LIVE = (() => {
     if (act === "move") {
       btn.disabled = true;
       moveYard(car, !car.sheet_match?.yard_id, true).finally(() => { if (btn.isConnected) btn.disabled = false; });
+    } else if (act === "dismantle") {
+      if (window.LC?.openWholeCarTeardown) window.LC.openWholeCarTeardown(car);
+      else { tab = "Teardown & Parts"; open(car); }
+    } else if (act === "view-parts" || act === "parts") {
+      if (window.LC?.openWarehouseForCar) window.LC.openWarehouseForCar(car.id);
+      else { tab = "Teardown & Parts"; open(car); }
+    } else if (act === "teardown") {
+      tab = "Teardown & Parts";
+      open(car);
     } else if (act === "photos") {
-      tab = "Photos";
+      tab = "Photos & Damage";
       open(car);
     } else if (act === "remove") {
       confirmRemoveCar(car);
@@ -428,20 +484,41 @@ window.LIVE = (() => {
 
   L.img = (f, size) => file.has(f) ? store(file.get(f)[size + "_path"]) : "";
   const asking = c => money?.get(c.id)?.asking;
-  L.chips = c => (c.row.path ? `<span class="chip path">${esc(c.row.path)}</span>` : "") + (window.VAL ? VAL.chips(c) : "") + (c.row.stage !== "In yard" ? `<span class="chip info">${esc(c.row.stage)}</span>` : "") + (c.row.cleared ? `<span class="chip good">Cleared to sell</span>` : "") + (asking(c) != null ? `<span class="chip info">Asking ${dollars(asking(c))}</span>` : "") + (c.yard_spot ? `<span class="chip">Spot ${esc(c.yard_spot)}</span>` : "");
-  L.match = c => (!$("fPath").value || ($("fPath").value === "none" ? !c.row.path : c.row.path === $("fPath").value)) && (!$("fStage").value || ($("fStage").value === "cleared" ? c.row.cleared : c.row.stage === $("fStage").value));
+  L.chips = c => {
+    const lcSt = L.editor && window.LC?.ready && c.sheet_match?.yard_id ? window.LC.getStageInfo?.(c.id) : null;
+    const stageChip = lcSt
+      ? `<span class="lc-sbadge st-${esc(lcSt.id || "in_yard")}">${esc(lcSt.short || lcSt.label || "In Yard")}</span>`
+      : (c.row.stage !== "In yard" ? `<span class="chip info">${esc(c.row.stage)}</span>` : "");
+    return stageChip + (c.row.path ? `<span class="chip path">${esc(c.row.path)}</span>` : "") + (window.VAL ? VAL.chips(c) : "") + (c.row.cleared ? `<span class="chip good">Cleared to sell</span>` : "") + (asking(c) != null ? `<span class="chip info">Asking ${dollars(asking(c))}</span>` : "") + (c.yard_spot ? `<span class="chip">Spot ${esc(c.yard_spot)}</span>` : "");
+  };
+  L.match = c => (!$("fPath").value || ($("fPath").value === "none" ? !c.row.path : c.row.path === $("fPath").value))
+    && (!$("fStage").value || ($("fStage").value === "cleared" ? c.row.cleared : c.row.stage === $("fStage").value))
+    && (!window.LC?.matchStage || window.LC.matchStage(c));
   L.stats = () => { const n = f => CARS.filter(c => c.sheet_match.yard_id && f(c)).length; return [ // counts match what a tap shows: sheet cars only
     [n(() => true), "in the sheet", "fSheet=in"], [CARS.length, "all cars", "fSheet="], [n(c => !c.row.path), "to decide", "fPath=none"], ...PATHS.map(p => [n(c => c.row.path === p), p.toLowerCase(), "fPath=" + encodeURIComponent(p)]),
     [n(c => c.row.cleared), "cleared to sell", "fStage=cleared"], [n(c => c.need.around.length), "missing a side", "fPhoto=around"], [n(c => c.vin.check_digit !== "pass"), "VINs to read", "fVin=bad"]]; };
   const SHOT = [["Front", "front"], ["Back", "rear"], ["Left", "left"], ["Right", "right"], ["VIN", "vin"], ["Interior", "interior"], ["Dash", "airbag"], ["Engine", "engine"], ["Odo", "odometer"]];
   const types = v => Object.entries(TYPE).map(([k, t]) => `<option value="${k}"${k === v ? " selected" : ""}>${t}</option>`).join("");
-  const TABS = ["Valuation", "Lifecycle", "Interchange", "Overview", "Photos", "Damage", "Parts", "To do", "History"];
+  const TABS = ["Summary", "Teardown & Parts", "Photos & Damage", "Interchange", "History"];
+  function normTab(t) {
+    if (!t) return "Summary";
+    const k = String(t).trim().toLowerCase();
+    if (k === "summary" || k === "valuation" || k === "overview") return "Summary";
+    if (k === "teardown & parts" || k === "teardown" || k === "lifecycle" || k === "parts") return "Teardown & Parts";
+    if (k === "photos & damage" || k === "photos" || k === "damage" || k === "to do" || k === "todo") return "Photos & Damage";
+    if (k === "interchange") return "Interchange";
+    if (k === "history") return "History";
+    return TABS.includes(t) ? t : "Summary";
+  }
+  L.setTab = t => { tab = normTab(t); };
+  L.isAdding = () => Boolean($("lForm"));
 
   L.detail = c => {
-    const ed = L.editor, r = c.row, ph = c.photos, i = list.indexOf(c), hasV = ed && window.VAL?.hasValuation(c.id);
-    const tabs = TABS.filter(t => ed || !["Valuation", "Lifecycle", "Interchange", "History"].includes(t)), todo = c.need.all.length + c.ask.length;
-    if (!tabs.includes(tab) || (!hasV && (tab === "Valuation" || tab === "Interchange") && !$("dlg").open)) tab = hasV ? "Valuation" : "Overview";
-    const n = {"Photos": ph.length, "To do": todo || ""}, sec = (t, html) => `<section role="tabpanel" aria-label="${t}" data-tab="${t}"${t === tab ? "" : " hidden"}>${html}</section>`;
+    const ed = L.editor, r = c.row, ph = c.photos, i = list.indexOf(c), hasV = Boolean(ed && window.VAL?.hasValuation(c.id));
+    const tabs = ed ? TABS : ["Summary", "Photos & Damage"];
+    tab = normTab(tab);
+    if (!tabs.includes(tab)) tab = "Summary";
+    const n = {"Photos & Damage": ph.length || ""}, sec = (t, html) => `<section role="tabpanel" aria-label="${esc(t)}" data-tab="${esc(t)}"${t === tab ? "" : " hidden"}>${html}</section>`;
     const boxes = (names, cls) => names.map(x => box(c, F_AT[x], x === "VIN" ? "mono two" : cls)).join("");
     const isOwned = Boolean(c.sheet_match?.yard_id);
     const useLcStage = Boolean(ed && window.LC?.ready && isOwned);
@@ -449,9 +526,9 @@ window.LIVE = (() => {
     const lcStId = lcSt?.id || lcSt?.stage || "in_yard";
     const lcStLabel = (typeof lcSt === "string" ? lcSt : (lcSt?.label || lcSt?.short)) || r.stage || "In Yard";
     const stageCtrl = useLcStage
-      ? `<div class="fv wide lc-ovstage"><span>Lifecycle Stage</span><div class="lc-ovstage-row"><span class="lc-sbadge st-${esc(lcStId)}">${esc(lcStLabel)}</span><button type="button" class="ib" data-go="Lifecycle" style="height:34px;font-size:12.5px">Manage Stage &amp; Parts &rarr;</button></div></div>`
+      ? `<div class="fv wide lc-ovstage"><span>Lifecycle Stage</span><div class="lc-ovstage-row"><span class="lc-sbadge st-${esc(lcStId)}">${esc(lcStLabel)}</span><button type="button" class="ib" data-go="Teardown &amp; Parts" style="height:34px;font-size:12.5px">Open Teardown &amp; Parts &rarr;</button></div></div>`
       : `<label class="fv sel"><span>Stage</span><select id="lStage">${opts(STAGES, r.stage)}</select></label>`;
-    const decide = ed ? `<div class="box"><h3>What happens to this car</h3>
+    const yardStatus = ed ? `<div class="box"><h3>Yard &amp; Status</h3>
         <div class="row" style="justify-content:space-between;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)">
           <span style="font-size:12.5px;font-weight:650;color:var(--mute)">Inventory Yard</span>
           <div class="seg2" id="lScope" role="group" aria-label="Inventory yard">
@@ -459,54 +536,54 @@ window.LIVE = (() => {
             <button type="button" data-sc="out" aria-pressed="${!isOwned}">Other Yard</button>
           </div>
         </div>
-        <div class="seg" id="lPath" role="group" aria-label="Path">${PATHS.map(p => `<button type="button" aria-pressed="${p === r.path}">${p}</button>`).join("")}</div>
-        <div class="fgrid" style="margin-top:12px">${stageCtrl}${boxes(GROUPS["In the yard"])}</div>
-        <label class="ck"><input type="checkbox" id="lClear"${r.cleared ? " checked" : ""}> Cleared to sell (paperwork done)</label></div>
-      <div class="box"><h3>Money <small>only editors see this</small></h3>${money ? `<div class="fgrid">${MONEY.map((_, k) => box(c, "m" + k, k === 4 ? "wide" : "")).join("")}</div>${profit(c)}` : `<p class="hint" style="margin:0">Run setup6_phase1_yard_os.sql in Supabase to switch on prices.</p>`}</div>` : "";
+        <div style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)">
+          <div style="font-size:12px;font-weight:650;color:var(--mute);margin-bottom:6px">Decision Path${r.path ? ` <span style="font-weight:500;color:var(--faint)">· tap active to clear</span>` : ""}</div>
+          <div class="seg" id="lPath" role="group" aria-label="Decision path">${PATHS.map(p => `<button type="button" data-path="${esc(p)}" aria-pressed="${p === r.path}">${esc(p)}</button>`).join("")}</div>
+        </div>
+        <div class="fgrid">${stageCtrl}${boxes(GROUPS["In the yard"])}${money ? box(c, "m0") + box(c, "m4", "wide") : ""}</div>
+        <label class="ck"><input type="checkbox" id="lClear"${r.cleared ? " checked" : ""}> Cleared to sell (paperwork done)</label></div>` : "";
     const vinFix = ed && c.vin.check_digit === "pass" ? `<button type="button" class="ib" id="lFill">Fill blanks from VIN</button>` : "";
-    const overview = `<div class="split"><div>
+    const snapshot = `<div class="split"><div>
         ${ph.length ? `<div class="viewer"><img class="big" id="big" alt=""><button class="nav prev" id="pPh" aria-label="Previous photo">&lsaquo;</button><button class="nav next" id="nPh" aria-label="Next photo">&rsaquo;</button><span class="cap" id="cap"></span><a class="open" id="openFull" target="_blank" rel="noopener">Full size</a></div>
-        <div class="thumbs" id="thumbs">${ph.map((p, k) => `<button data-k="${k}" aria-label="${esc(TYPE[p.type] || p.type)}"><img loading="lazy" src="${img(p.file, "thumb")}" alt=""></button>`).join("")}</div>` : `<div class="nophoto">No photos yet${ed ? `<button type="button" class="ib pri" data-go="Photos">Add photos</button>` : ""}</div>`}
+        <div class="thumbs" id="thumbs">${ph.map((p, k) => `<button data-k="${k}" aria-label="${esc(TYPE[p.type] || p.type)}"><img loading="lazy" src="${img(p.file, "thumb")}" alt=""></button>`).join("")}</div>` : `<div class="nophoto">No photos yet${ed ? `<button type="button" class="ib pri" data-go="Photos &amp; Damage">Add photos</button>` : ""}</div>`}
         <div class="summary">${chips(c)}</div>${box(c, "n", "wide note1")}</div>
-      <div>${decide}${Object.entries(GROUPS).slice(0, ed ? 2 : 3).map(([g, names]) => { const h = boxes(names); return h && `<div class="box"><h3>${g}</h3><div class="fgrid">${h}</div>${g === "Vehicle" ? `<p class="hint">${esc(vinLine(c))}</p>${vinFix}` : ""}</div>`; }).join("")}
-        <div class="box"><h3>Records</h3><div class="kv">${[["In the inventory sheet", c.sheet_match.yard_id ? "Yes" : "No"], ["Sell whole?", c.sell_whole], ["Specs from", c.spec.src ? `${c.spec.src} (${c.spec.conf})` : c.decoded.src], ["Last changed", new Date(r.updated_at).toLocaleString("en-CA", {dateStyle: "medium", timeStyle: "short"})]].filter(x => x[1]).map(([a, b]) => `<div><span>${a}</span>${esc(b)}</div>`).join("")}${c.gps ? `<div><span>Yard position</span><a href="https://maps.apple.com/?ll=${c.gps[0]},${c.gps[1]}&z=19" target="_blank" rel="noopener">Open in Maps</a></div>` : ""}</div></div>
+      <div>${yardStatus}${Object.entries(GROUPS).slice(0, ed ? 2 : 3).map(([g, names]) => { const h = boxes(names); return h && `<div class="box"><h3>${g}</h3><div class="fgrid">${h}</div>${g === "Vehicle" ? `<p class="hint">${esc(vinLine(c))}</p>${vinFix}` : ""}</div>`; }).join("")}
+        <div class="box"><h3>Records</h3><div class="kv">${[["Inventory yard", isOwned ? "Our Owned" : "Other Yard"], ["Sell whole?", c.sell_whole], ["Specs from", c.spec.src ? `${c.spec.src} (${c.spec.conf})` : c.decoded.src], ["Last changed", new Date(r.updated_at).toLocaleString("en-CA", {dateStyle: "medium", timeStyle: "short"})]].filter(x => x[1]).map(([a, b]) => `<div><span>${a}</span>${esc(b)}</div>`).join("")}${c.gps ? `<div><span>Yard position</span><a href="https://maps.apple.com/?ll=${c.gps[0]},${c.gps[1]}&z=19" target="_blank" rel="noopener">Open in Maps</a></div>` : ""}</div></div>
         ${ed ? `<button type="button" class="ib del" id="lDrop">Remove this car</button>` : ""}</div></div>`;
-    const photos = `${ed ? `<div class="box addbar"><div class="row"><button type="button" class="ib pri" id="lCam">Take photo</button><button type="button" class="ib" id="lPick">Choose photos</button><label>Label as <select id="lType">${types(shootType)}</select></label></div>
-        ${c.need.all.length ? `<p class="hint">Still to take. Tap one to open the camera:</p><div class="summary" id="lNeed">${c.need.all.map(x => `<button type="button" class="chip${c.need.around.includes(x) ? " bad" : ""}" data-t="${SHOT.find(([s]) => x.startsWith(s))[1]}">${esc(x)}</button>`).join("")}</div>` : ""}</div>
-        ${ph.length ? `<p class="hint">Drag photos into the order you want (on a phone, drag the dots). The first one is the cover.</p>` : ""}` : ""}
-      <div class="tiles" id="lTiles">${ph.map((p, k) => `<figure data-f="${esc(p.file)}"><button type="button" class="pic" aria-label="Open photo ${k + 1}"><img loading="lazy" draggable="false" src="${img(p.file, "thumb")}" alt="">${p.file === hero(c) ? `<em>Cover</em>` : ""}</button>
-        ${ed ? `<figcaption><button type="button" class="grip" aria-label="Move photo ${k + 1}. Use the arrow keys.">⠿</button><select aria-label="What photo ${k + 1} shows">${types(p.type)}</select><button type="button" class="x" aria-label="Remove photo ${k + 1}">&times;</button></figcaption>` : `<figcaption>${esc(TYPE[p.type] || p.type)}</figcaption>`}</figure>`).join("")}</div>
-      ${ed && c.gone.length ? `<details class="box parts"><summary>Removed photos <em>${c.gone.length}</em></summary><div class="tiles" id="lGone">${c.gone.map(p => `<figure><div class="pic"><img loading="lazy" src="${store(p.thumb_path)}" alt=""></div><figcaption><button type="button" class="ib" data-f="${esc(p.name)}">Put back</button></figcaption></figure>`).join("")}</div></details>` : ""}
-      ${ed ? `<p class="hint">You can also drop picture files anywhere on this window. Weak signal? Shoot with the normal Camera app and use Choose photos later.</p>` : ""}`;
-    const damage = `<div class="split dmg"><div class="box" style="text-align:center"><h3>Damage map</h3>${diagram(c.panels, 190)}<div class="legend"><span class="chip good">Good</span><span class="chip warn">Minor</span><span class="chip bad">Major</span><span class="chip">Not seen</span></div>${ed ? `<p class="hint">Tap a panel to jump to it.</p>` : ""}</div>
-      <div><div class="box"><h3>Condition</h3><div class="fgrid">${["Main damage", "Other damage", "Airbags"].map(x => box(c, F_AT[x])).join("")}${box(c, F_AT["What's wrong with it"], "wide")}</div></div>
-      <div class="box"><h3>Panels</h3>${PANELS.map((k, j) => ed ? `<div class="prow" data-grade="${esc(K["g" + j].get(c))}">${box(c, "g" + j)}${box(c, "t" + j)}</div>` : `<div class="prow ro"><span>${esc(k)}</span><span><span class="st ${GRADE[K["g" + j].get(c)] || "na"}">${esc(K["g" + j].get(c))}</span> <span class="pnote">${esc(c.panels[k]?.note)}</span></span></div>`).join("")}
-      ${(c.extra_damage || []).map(x => `<div class="prow ro"><span>${esc(x.part)}</span><span><span class="st bad">${esc(x.grade)}</span> <span class="pnote">${esc(x.note)}</span></span></div>`).join("")}</div></div></div>`;
-    const parts = `<div class="box"><h3>Parts list</h3>${STATUS.map(([s, cls]) => { const ps = c.parts.filter(p => p.status === s); return ps.length ? `<details class="parts"${s === "Likely good" ? " open" : ""}><summary><i class="${cls}"></i>${s} <em>${ps.length}</em></summary><table>${ps.map(p => `<tr><td>${esc(p.part)}</td><td class="pnote">${esc(p.why)}</td></tr>`).join("")}</table></details>` : ""; }).join("")}<p class="hint">Worked out from the panel grades and airbags on the Damage tab.</p></div>`;
+    const valBlock = ed && window.VAL ? VAL.renderValuationTab(c) : "";
+    const summary = hasV ? `${valBlock}${snapshot}` : `${snapshot}${valBlock}`;
+
+    const teardownParts = ed && window.LC ? LC.renderCarTab(c) : "";
+
     const job = (t, on) => `<li><label class="ck"><input type="checkbox" data-job="${esc(t)}"${on ? " checked" : ""}${ed ? "" : " disabled"}><span>${esc(t)}</span></label></li>`;
-    const jobs = `${c.need.all.length ? `<div class="box"><h3>Photos to take</h3><div class="summary">${shots(c)}</div>${ed ? `<button type="button" class="ib" style="margin-top:12px" data-go="Photos">Go to photos</button>` : ""}</div>` : ""}
-      <div class="box"><h3>Jobs on this car</h3><ul class="jobs" id="lJobs">${c.ask.map(t => job(t)).join("") || "<li class='hint'>Nothing left to do.</li>"}${(c.ask_done || []).map(t => job(t, true)).join("")}</ul>${ed ? `<form class="row" id="lTaskF"><input id="lTask" placeholder="Add a job, like: check for a catalytic converter" aria-label="New job" autocomplete="off"><button class="ib pri">Add</button></form>` : ""}</div>`;
-    const history = `<div class="box"><h3>What changed</h3><div id="lHist" class="hint">Loading…</div></div>`;
-    const valuation = ed && window.VAL ? VAL.renderValuationTab(c) : "";
-    const lifecycle = ed && window.LC ? LC.renderCarTab(c) : "";
+    const photosDamage = `<div class="box addbar">${ed ? `<div class="row"><button type="button" class="ib pri" id="lCam">Take photo</button><button type="button" class="ib" id="lPick">Choose photos</button><label>Label as <select id="lType">${types(shootType)}</select></label></div>
+        ${c.need.all.length ? `<p class="hint">Still to take. Tap one to open the camera:</p><div class="summary" id="lNeed">${c.need.all.map(x => `<button type="button" class="chip${c.need.around.includes(x) ? " bad" : ""}" data-t="${SHOT.find(([s]) => x.startsWith(s))?.[1] || "other"}">${esc(x)}</button>`).join("")}</div>` : ""}` : `<h3>Photos (${ph.length})</h3>${c.need.all.length ? `<div class="summary">${shots(c)}</div>` : ""}`}
+        ${ed && ph.length ? `<p class="hint">Drag photos into the order you want (on a phone, drag the dots). The first one is the cover.</p>` : ""}
+        <div class="tiles" id="lTiles" style="margin-top:10px">${ph.map((p, k) => `<figure data-f="${esc(p.file)}"><button type="button" class="pic" aria-label="Open photo ${k + 1}"><img loading="lazy" draggable="false" src="${img(p.file, "thumb")}" alt="">${p.file === hero(c) ? `<em>Cover</em>` : ""}</button>
+          ${ed ? `<figcaption><button type="button" class="grip" aria-label="Move photo ${k + 1}. Use the arrow keys.">⠿</button><select aria-label="What photo ${k + 1} shows">${types(p.type)}</select><button type="button" class="x" aria-label="Remove photo ${k + 1}">&times;</button></figcaption>` : `<figcaption>${esc(TYPE[p.type] || p.type)}</figcaption>`}</figure>`).join("")}</div>
+        ${ed && c.gone.length ? `<details class="parts" style="margin-top:12px"><summary>Removed photos <em>${c.gone.length}</em></summary><div class="tiles" id="lGone" style="margin-top:10px">${c.gone.map(p => `<figure><div class="pic"><img loading="lazy" src="${store(p.thumb_path)}" alt=""></div><figcaption><button type="button" class="ib" data-f="${esc(p.name)}">Put back</button></figcaption></figure>`).join("")}</div></details>` : ""}
+        ${ed ? `<p class="hint">You can also drop picture files anywhere on this window. Weak signal? Shoot with the normal Camera app and use Choose photos later.</p>` : ""}</div>
+      <div class="split dmg"><div class="box" style="text-align:center"><h3>Damage map</h3>${diagram(c.panels, 190)}<div class="legend"><span class="chip good">Good</span><span class="chip warn">Minor</span><span class="chip bad">Major</span><span class="chip">Not seen</span></div>${ed ? `<p class="hint">Tap a panel to jump to it.</p>` : ""}</div>
+        <div><div class="box"><h3>Condition</h3><div class="fgrid">${["Main damage", "Other damage", "Airbags"].map(x => box(c, F_AT[x])).join("")}${box(c, F_AT["What's wrong with it"], "wide")}</div></div>
+        <div class="box"><h3>Panels</h3>${PANELS.map((k, j) => ed ? `<div class="prow" data-grade="${esc(K["g" + j].get(c))}">${box(c, "g" + j)}${box(c, "t" + j)}</div>` : `<div class="prow ro"><span>${esc(k)}</span><span><span class="st ${GRADE[K["g" + j].get(c)] || "na"}">${esc(K["g" + j].get(c))}</span> <span class="pnote">${esc(c.panels[k]?.note)}</span></span></div>`).join("")}
+        ${(c.extra_damage || []).map(x => `<div class="prow ro"><span>${esc(x.part)}</span><span><span class="st bad">${esc(x.grade)}</span> <span class="pnote">${esc(x.note)}</span></span></div>`).join("")}</div></div></div>
+      <div class="box"><h3>Yard To-Do Checklist${c.ask.length ? ` <small>${c.ask.length} open</small>` : ""}</h3><ul class="jobs" id="lJobs">${c.ask.map(t => job(t)).join("") || "<li class='hint'>Nothing left to do.</li>"}${(c.ask_done || []).map(t => job(t, true)).join("")}</ul>${ed ? `<form class="row" id="lTaskF"><input id="lTask" placeholder="Add a job, like: check for a catalytic converter" aria-label="New job" autocomplete="off"><button class="ib pri">Add</button></form>` : ""}</div>`;
+
     const interchange = ed && window.VAL ? VAL.renderInterchangeTab(c) : "";
+    const history = `<div class="box"><h3>What changed</h3><div id="lHist" class="hint">Loading…</div></div>`;
     return `<div class="dh"><button class="ib" id="pCar" aria-label="Previous car" ${i <= 0 ? "disabled" : ""}>&larr;</button>
         <h2 id="dTitle">${esc(ymm(c) || "New car")} <small>${esc(c.decoded.trim || "")}</small></h2>
         <button class="ib" id="nCar" aria-label="Next car" ${i < 0 || i >= list.length - 1 ? "disabled" : ""}>&rarr;</button><button class="ib" id="dClose">Close</button></div>
-      <div class="tabs" role="tablist">${tabs.map(t => `<button type="button" role="tab" aria-selected="${t === tab}" data-go="${t}">${t}${n[t] ? ` <em>${n[t]}</em>` : ""}</button>`).join("")}</div>
-      <div class="db live">${sec("Overview", overview)}${ed ? sec("Valuation", valuation) : ""}${ed ? sec("Lifecycle", lifecycle) : ""}${ed ? sec("Interchange", interchange) : ""}${sec("Photos", photos)}${sec("Damage", damage)}${sec("Parts", parts)}${sec("To do", jobs)}${ed ? sec("History", history) : ""}</div>`;
+      <div class="tabs" role="tablist">${tabs.map(t => `<button type="button" role="tab" aria-selected="${t === tab}" data-go="${esc(t)}">${esc(t)}${n[t] ? ` <em>${n[t]}</em>` : ""}</button>`).join("")}</div>
+      <div class="db live">${sec("Summary", summary)}${ed ? sec("Teardown & Parts", teardownParts) : ""}${sec("Photos & Damage", photosDamage)}${ed ? sec("Interchange", interchange) : ""}${ed ? sec("History", history) : ""}</div>`;
   };
   const vinLine = c => !c.vin.v ? "VIN not read yet." : c.vin.check_digit === "pass" ? "VIN passes the check." : c.vin.check_digit === "fail" ? "This VIN fails the check: one character is probably wrong." : "This VIN is only partly confirmed.";
-  function profit(c) {
-    const m = money.get(c.id); if (!m || m.paid == null || m.sold_for == null && m.asking == null) return "";
-    const p = (m.sold_for ?? m.asking) - m.paid;
-    return `<p class="hint">${m.sold_for != null ? "Made" : "Would make"} <b class="${p < 0 ? "err" : "ok"}">${p < 0 ? "-" : ""}${dollars(Math.abs(p))}</b>${m.sold_for != null ? "" : " at the asking price"}, before any repair or parts costs.</p>`;
-  }
   function go(t) {
+    t = normTab(t);
     const d = $("dlg"); d.querySelectorAll(".fv.on").forEach(x => x.commit()); tab = t;
     d.querySelectorAll("[data-tab]").forEach(s => s.hidden = s.dataset.tab !== t);
     d.querySelectorAll("[role=tab]").forEach(b => b.setAttribute("aria-selected", b.dataset.go === t));
-    d.querySelector("[role=tab][aria-selected=true]").scrollIntoView({block: "nearest", inline: "nearest"});
+    d.querySelector("[role=tab][aria-selected=true]")?.scrollIntoView({block: "nearest", inline: "nearest"});
     d.querySelector(".db").scrollTop = 0;
     if (t === "History") history_(cur);
   }
@@ -514,32 +591,34 @@ window.LIVE = (() => {
   L.bind = c => {
     const dlg = $("dlg"), id = c.id, q = s => dlg.querySelector(s);
     dlg.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
-    q(".tabs").onkeydown = e => { const bs = [...q(".tabs").children], i = bs.indexOf(document.activeElement), n = bs[i + (e.key === "ArrowRight") - (e.key === "ArrowLeft")]; e.stopPropagation(); if (n && n !== bs[i]) { n.focus(); go(n.dataset.go); } };
+    if (q(".tabs")) q(".tabs").onkeydown = e => { const bs = [...q(".tabs").children], i = bs.indexOf(document.activeElement), n = bs[i + (e.key === "ArrowRight") - (e.key === "ArrowLeft")]; e.stopPropagation(); if (n && n !== bs[i]) { n.focus(); go(n.dataset.go); } };
     if (tab === "History") history_(c);
-    if ($("big")) {
-      const mark = () => $("big").dataset.f = cur.photos[pi]?.file; mark(); $("big").addEventListener("load", mark);
+    if ($("big") && q(".viewer")) {
+      const mark = () => { if ($("big")) $("big").dataset.f = cur.photos[pi]?.file; }; mark(); $("big").addEventListener("load", mark);
       let x0; q(".viewer").ontouchstart = e => x0 = e.touches.length === 1 ? e.touches[0].clientX : null;
       q(".viewer").ontouchend = e => { const dx = x0 == null ? 0 : e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 45) showPhoto(pi + (dx < 0 ? 1 : -1)); };
     }
-    $("lTiles").onclick = e => {
+    if ($("lTiles")) $("lTiles").onclick = e => {
       const f = e.target.closest("figure"); if (!f) return;
       if (e.target.closest(".x")) return dropPhoto(f.dataset.f);
-      if (e.target.closest(".pic") && !dragged) { go("Overview"); showPhoto(cur.photos.findIndex(p => p.file === f.dataset.f)); }
+      if (e.target.closest(".pic") && !dragged) { go("Summary"); showPhoto(cur.photos.findIndex(p => p.file === f.dataset.f)); $("big")?.scrollIntoView({block: "nearest", behavior: "smooth"}); }
     };
     dlg.ondragover = dlg.ondrop = null;
     if (!L.editor) return;
     dlg.ondragover = e => e.dataTransfer.types.includes("Files") && e.preventDefault();
     dlg.ondrop = e => { if ($("lForm") || !e.dataTransfer.files.length) return; e.preventDefault(); add(id, shootType, e.dataTransfer.files); };
-    q(".db").onclick = e => { const b = e.target.closest("button.fv"); b && editBox(b, CARS.find(x => x.id === id) || c); };
-    q(".db").onchange = e => { const k = e.target.dataset.k; if (k && e.target.tagName === "SELECT") Promise.resolve(K[k].save(id, e.target.value)).then(() => toast("Saved"), err => { toast(why(err)); redraw(cur); }); };
-    $("lScope").onclick = e => {
+    if (q(".db")) {
+      q(".db").onclick = e => { const b = e.target.closest("button.fv"); b && editBox(b, CARS.find(x => x.id === id) || c); };
+      q(".db").onchange = e => { const k = e.target.dataset.k; if (k && e.target.tagName === "SELECT") Promise.resolve(K[k].save(id, e.target.value)).then(() => toast("Saved"), err => { toast(why(err)); redraw(cur); }); };
+    }
+    if ($("lScope")) $("lScope").onclick = e => {
       const b = e.target.closest("button[data-sc]"); if (!b) return;
       moveYard(c, b.dataset.sc === "in", true);
     };
-    $("lPath").onclick = e => { const b = e.target.closest("button"); if (b) quick(id, {path: b.textContent === c.row.path ? null : b.textContent}); };
+    if ($("lPath")) $("lPath").onclick = e => { const b = e.target.closest("button"); if (!b) return; const v = b.dataset.path || b.textContent; quick(id, {path: v === c.row.path ? null : v}, v === c.row.path ? "Path cleared" : `Path: ${v}`); };
     if ($("lStage")) $("lStage").onchange = e => quick(id, {stage: e.target.value});
-    $("lClear").onchange = e => quick(id, {cleared: e.target.checked});
-    $("lDrop").onclick = () => confirmRemoveCar(c);
+    if ($("lClear")) $("lClear").onchange = e => quick(id, {cleared: e.target.checked});
+    if ($("lDrop")) $("lDrop").onclick = () => confirmRemoveCar(c);
     if ($("lFill")) $("lFill").onclick = async e => {
       e.target.disabled = true;
       try {
@@ -549,17 +628,20 @@ window.LIVE = (() => {
       } catch (err) { e.target.disabled = false; toast(why(err)); }
     };
     // photos
-    const shoot = (input, t) => { shootType = t || $("lType").value; $("lType").value = shootType; const i = $(input); i.value = ""; i.onchange = () => add(id, shootType, i.files); i.click(); };
-    $("lType").onchange = e => shootType = e.target.value;
-    $("lCam").onclick = () => shoot("lCamIn"); $("lPick").onclick = () => shoot("lPickIn");
+    const shoot = (input, t) => { shootType = t || ($("lType")?.value || shootType); if ($("lType")) $("lType").value = shootType; const i = $(input); if (!i) return; i.value = ""; i.onchange = () => add(id, shootType, i.files); i.click(); };
+    if ($("lType")) $("lType").onchange = e => shootType = e.target.value;
+    if ($("lCam")) $("lCam").onclick = () => shoot("lCamIn");
+    if ($("lPick")) $("lPick").onclick = () => shoot("lPickIn");
     if ($("lNeed")) $("lNeed").onclick = e => { const b = e.target.closest("button"); b && shoot("lCamIn", b.dataset.t); };
     if ($("lGone")) $("lGone").onclick = e => { const b = e.target.closest("button"); b && setPhoto(b.dataset.f, {removed_at: null}, "Photo is back"); };
-    $("lTiles").onchange = e => { e.stopPropagation(); setPhoto(e.target.closest("figure").dataset.f, {type: e.target.value}, "Saved"); };
-    sorter($("lTiles"), names => setOrder(id, names, "Order saved"));
+    if ($("lTiles")) {
+      $("lTiles").onchange = e => { e.stopPropagation(); const fig = e.target.closest("figure"); fig && setPhoto(fig.dataset.f, {type: e.target.value}, "Saved"); };
+      sorter($("lTiles"), names => setOrder(id, names, "Order saved"));
+    }
     // jobs
-    $("lJobs").onchange = e => { const t = e.target.dataset.job, on = e.target.checked; saveData(id, d => { const from = on ? "ask" : "ask_done", to = on ? "ask_done" : "ask"; d[from] = (d[from] || []).filter(x => x !== t); d[to] = [...(d[to] || []).filter(x => x !== t), t]; }).then(() => toast(on ? "Done" : "Back on the list"), err => { toast(why(err)); redraw(cur); }); };
-    $("lTaskF").onsubmit = e => { e.preventDefault(); const t = $("lTask").value.trim(); if (!t) return; $("lTask").blur(); saveData(id, d => d.ask = [...(d.ask || []).filter(x => x !== t), t]).then(() => { toast("Job added"); $("lTask")?.focus(); }, err => toast(why(err))); };
-    q(".dmg svg").onclick = e => { const k = e.target.dataset.panel, s = k && q(`[data-k="g${PANELS.indexOf(k)}"]`); if (s) { s.scrollIntoView({block: "center", behavior: "smooth"}); s.focus({preventScroll: true}); } };
+    if ($("lJobs")) $("lJobs").onchange = e => { const t = e.target.dataset.job, on = e.target.checked; saveData(id, d => { const from = on ? "ask" : "ask_done", to = on ? "ask_done" : "ask"; d[from] = (d[from] || []).filter(x => x !== t); d[to] = [...(d[to] || []).filter(x => x !== t), t]; }).then(() => toast(on ? "Done" : "Back on the list"), err => { toast(why(err)); redraw(cur); }); };
+    if ($("lTaskF")) $("lTaskF").onsubmit = e => { e.preventDefault(); const t = $("lTask")?.value.trim(); if (!t) return; $("lTask").blur(); saveData(id, d => d.ask = [...(d.ask || []).filter(x => x !== t), t]).then(() => { toast("Job added"); $("lTask")?.focus(); }, err => toast(why(err))); };
+    if (q(".dmg svg")) q(".dmg svg").onclick = e => { const k = e.target.dataset.panel, s = k && q(`[data-k="g${PANELS.indexOf(k)}"]`); if (s) { s.scrollIntoView({block: "center", behavior: "smooth"}); s.focus({preventScroll: true}); } };
     window.VAL && VAL.bind(c, dlg);
     window.LC && LC.bindCarTab(c, dlg);
   };
@@ -675,17 +757,17 @@ window.LIVE = (() => {
         if (yardScope === "in") {
           try {
             if (matchedFam) {
-              await sb.from("car_valuations").upsert({car_id: id, family_id: matchedFam.family_id, curb_weight_tonnes: 1.5, recommended_path: "Dismantle"}, {onConflict: "car_id"});
+              await sb.from("car_valuations_v1").upsert({car_id: id, family_id: matchedFam.family_id, curb_weight_tonnes: 1.5, recommended_path: "Dismantle"}, {onConflict: "car_id"});
               if (window.VAL) await VAL.refresh();
             }
-            await sb.from("vehicle_lifecycle").upsert({car_id: id, lifecycle_stage: "in_yard"}, {onConflict: "car_id"});
+            await sb.from("vehicle_lifecycle_v1").upsert({car_id: id, lifecycle_stage: "in_yard"}, {onConflict: "car_id"});
             if (window.LC) await LC.refresh();
           } catch {}
         }
         const car = toCar(await getRow(id)); dirty = false;
         if (yardScope === "out" && $("fSheet").value === "in") $("fSheet").value = "out";
         else if (yardScope === "in" && $("fSheet").value === "out") $("fSheet").value = "in";
-        put(car); tab = "Photos"; open(car);
+        put(car); tab = "Photos & Damage"; open(car);
         toast(yardScope === "in" ? (matchedFam ? "Added to Our Yard + auto-priced! Now take photos." : "Added to Our Yard. Now take its photos.") : "Added to Other Yard. Now take its photos.");
       } catch (e) { btn.disabled = false; err.textContent = why(e); }
     };
@@ -710,9 +792,22 @@ window.LIVE = (() => {
     return `<div class="twrap"><table class="inv"><thead><tr><th></th>${heads.map(h => `<th aria-sort="${sortBy?.col === h ? (sortBy.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-sort="${h}">${h}</button></th>`).join("")}</tr></thead><tbody>${list.map(c => `<tr data-id="${esc(c.id)}"><td class="tp">${hero(c) ? `<img loading="lazy" src="${img(hero(c), "thumb")}" alt="">` : ""}</td>
       <td><button type="button" class="tid">${esc(ymm(c))}</button><small>${esc([c.colour, c.plate, c.vin.v].filter(Boolean).join(" · "))}</small></td><td><div class="val-decrow">${pick("tPath", PATHS, c.row.path, true)}${L.menuBtn(c)}</div></td><td>${stageCell(c)}</td><td>${esc(c.yard_spot)}</td>${money ? `<td>${asking(c) != null ? dollars(asking(c)) : ""}</td>` : ""}<td>${goodN(c)} of ${c.parts.length}</td><td>${c.need.all.length || "Done"}</td><td>${esc(new Date(c.row.updated_at).toLocaleDateString("en-CA", {month: "short", day: "numeric"}))}</td></tr>`).join("")}</tbody></table></div>`;
   };
+  const MORE_F = ["fMake", "fDmg", "fVin", "fPhoto", "fBatch", "fPath", "fStage"];
+  function updateMoreF() {
+    const btn = $("lMoreF"), bar = document.querySelector(".bar");
+    if (!btn) return;
+    const cnt = MORE_F.filter(id => $(id)?.value).length;
+    const isOpen = Boolean(bar?.classList.contains("more-open") || document.body.classList.contains("allf"));
+    btn.setAttribute("aria-expanded", String(isOpen));
+    btn.classList.toggle("set", cnt > 0);
+    btn.textContent = isOpen
+      ? (cnt ? `Hide filters (${cnt})` : "Hide filters")
+      : (cnt ? `More filters (${cnt})` : "More filters");
+  }
   L.after = () => {
     window.VAL && VAL.renderHeader();
     window.LC && LC.renderNav();
+    updateMoreF();
     grid.classList.toggle("picking", !!picked);
     grid.querySelectorAll("[data-id]").forEach(el => el.classList.toggle("picked", !!picked?.has(el.dataset.id)));
     $("lBulk").hidden = !picked; if (picked) $("lN").textContent = picked.size ? `${picked.size} selected` : "Tap the cars you want";
@@ -777,14 +872,22 @@ window.LIVE = (() => {
   function setUser(session, ok) {
     L.editor = !!ok;
     $("lIn").hidden = !!session; $("lOut").hidden = !session;
-    for (const id of ["lAdd", "lBack", "lSel"]) $(id).hidden = !ok;
+    for (const id of ["lAdd", "lBack", "lSel", "lViewKanban"]) if ($(id)) $(id).hidden = !ok;
+    if (!ok && view === "kanban") view = "cards";
+    document.querySelectorAll("#lView button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === view));
     if (session && !ok) toast(`${session.user.email} is signed in but isn't set up as an editor.`);
   }
-  function setView(v) { view = localStorage.view = v; document.querySelectorAll("#lView button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v)); render(); }
+  function setView(v) {
+    if (v === "kanban" && !L.editor) v = "cards";
+    if (!["cards", "table", "kanban"].includes(v)) v = "cards";
+    view = localStorage.view = v;
+    document.querySelectorAll("#lView button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v));
+    render();
+  }
   L.start = async () => {
     document.title = "Excel Auto Salvage · Live catalogue"; document.body.classList.add("is-live");
-    document.querySelector(".tag").textContent = "Live catalogue";
-    document.querySelector(".lede").remove();
+    document.querySelector(".tag").textContent = "V1.0 · Full 86-Car Parts Audit";
+    document.querySelector(".lede")?.remove();
     document.querySelector(".links").className = "lbtns";
     document.querySelector(".lbtns").innerHTML = `<button class="ib pri" id="lAdd" hidden>+ Add car</button><button class="ib" id="lIn" hidden>Sign in to edit</button><button class="ib" id="lMove" hidden>Move the old catalogue in</button>
       <button class="ib" id="lMenuB" popovertarget="lMenu" aria-label="More">More</button><div id="lMenu" popover><button id="lCsv">Export CSV</button><button id="lBack" hidden>Download a backup</button><button id="lOut" hidden>Sign out</button></div>`;
@@ -801,7 +904,12 @@ window.LIVE = (() => {
       if (error) { $("aErr").textContent = /invalid/i.test(error.message) ? "Wrong email or password." : why(error); $("aGo").disabled = false; } else location.reload();
     };
     document.querySelectorAll("#lView button").forEach(b => { b.onclick = () => setView(b.dataset.v); b.setAttribute("aria-pressed", b.dataset.v === view); });
-    $("lMoreF").onclick = () => { const on = document.body.classList.toggle("allf"); $("lMoreF").setAttribute("aria-expanded", on); $("lMoreF").textContent = on ? "Hide Yard Filters" : (window.VAL?.ready ? "Yard Filters" : "More filters"); };
+    $("lMoreF").onclick = () => {
+      const bar = document.querySelector(".bar");
+      const on = bar ? bar.classList.toggle("more-open") : false;
+      document.body.classList.toggle("allf", on);
+      updateMoreF();
+    };
     $("lSel").onclick = () => setPicked(picked ? null : new Set());
     $("lAll").onclick = () => setPicked(new Set(list.map(c => c.id))); $("lStop").onclick = () => setPicked(null);
     $("bPath").onchange = e => { const v = e.target.value; e.target.value = ""; if (v) bulk(() => ({path: v}), `Set ${v}`); };
@@ -826,7 +934,7 @@ window.LIVE = (() => {
       await bulk(row => ({data: {...row.data, sheet_match: {...(row.data.sheet_match || {}), yard_id: wantIn ? row.id : null, basis: wantIn ? "moved to Our Yard (bulk)" : "moved to Other Yard (bulk)"}}}), wantIn ? "Move to Our Yard" : "Move to Other Yard");
       if (wantIn) {
         try {
-          await sb.from("vehicle_lifecycle").upsert(ids.map(car_id => ({car_id, lifecycle_stage: "in_yard"})), {onConflict: "car_id", ignoreDuplicates: true});
+          await sb.from("vehicle_lifecycle_v1").upsert(ids.map(car_id => ({car_id, lifecycle_stage: "in_yard"})), {onConflict: "car_id", ignoreDuplicates: true});
           if (window.LC) await LC.refresh();
         } catch {}
         load(CARS);
@@ -853,9 +961,9 @@ window.LIVE = (() => {
       else if (act === "path") { const v = b.dataset.v; quick(car.id, {path: v === car.row.path ? null : v}, v === car.row.path ? "Path cleared" : `Path: ${v}`); }
       else if (act === "teardown") window.LC?.openWholeCarTeardown?.(car);
       else if (act === "manifest") window.LC?.printManifest?.(car);
-      else if (act === "lifecycle") { tab = "Lifecycle"; open(car); }
-      else if (act === "edit") { tab = "Overview"; open(car); }
-      else if (act === "photos") { tab = "Photos"; open(car); }
+      else if (act === "lifecycle") { tab = "Teardown & Parts"; open(car); }
+      else if (act === "edit") { tab = "Summary"; open(car); }
+      else if (act === "photos") { tab = "Photos & Damage"; open(car); }
       else if (act === "spot") openSpotModal({ mode: "single", car });
       else if (act === "clear") quick(car.id, {cleared: !car.row.cleared}, car.row.cleared ? "Unmarked cleared" : "Marked cleared to sell");
       else if (act === "copy") copyCarLink(car);
@@ -917,7 +1025,7 @@ window.LIVE = (() => {
       else {
         const car = CARS.find(c => c.id === el.dataset.id);
         if (car) {
-          tab = (L.editor && window.VAL?.hasValuation(car.id)) ? "Valuation" : "Overview";
+          tab = "Summary";
           if (el.tagName === "TR") open(car);
         }
       }
@@ -932,8 +1040,12 @@ window.LIVE = (() => {
     });
     grid.innerHTML = `<div class="empty">Loading cars…</div>`;
     window.VAL && VAL.init({sb, esc, toast, why, redraw, openCar: c => open(c), quick, getCars: () => CARS, isEditor: () => L.editor, hero, img, diagram, render});
-    window.LC && LC.init({sb, esc, toast, why, redraw, openCarTab: (c, t) => { tab = t; open(c); }, getCars: () => CARS, isEditor: () => L.editor, hero, img, render,
-      syncCarStage: (carId, stage) => save(carId, () => ({stage}), false).catch(() => {}),
+    window.LC && LC.init({sb, esc, toast, why, redraw, openCarTab: (c, t) => { tab = normTab(t); open(c); }, getCars: () => CARS, getFilteredCars: () => list, isEditor: () => L.editor, hero, img, render,
+      getView: () => view,
+      setView: v => setView(v),
+      getStorageUrl: path => store(path),
+      syncCarStage: () => {},
+      syncPaidCost: (carId, amt) => { const n = Number(amt); return saveMoney(carId, "paid", Number.isFinite(n) && n > 0 ? n : null, true).catch(() => {}); },
       getLaborRate: () => window.VAL?.getLaborRate?.() ?? 45,
       getPaidCost: carId => Number(money?.get(carId)?.paid || 0)});
     try {
@@ -943,7 +1055,8 @@ window.LIVE = (() => {
         $("fSort").insertAdjacentHTML("afterbegin", `<option value="val">Sort: Optimal Net</option><option value="part">Sort: Net Part-Out</option><option value="reuse">Sort: Duplicate Family</option>`);
         $("fSort").value = "val";
       }
-      await refresh(); openHash();
+      await refresh();
+      openHash(true);
       if (L.editor) window.LC?.subscribeRealtime?.();
       if (!CARS.length) grid.innerHTML = `<div class="empty">${L.editor ? "Empty so far. Press “Move the old catalogue in” to start." : "No cars here yet."}</div>`;
     } catch (e) { grid.innerHTML = `<div class="empty">${/find the (table|function)|schema cache/i.test(e.message) ? "The database isn't set up yet: run setup.sql in Supabase." : "Couldn't load the cars: " + esc(why(e))}</div>`; }
@@ -956,7 +1069,7 @@ window.LIVE = (() => {
     $("fMake").insertAdjacentHTML("beforebegin", sel("fPath", "Path", `<option value="">Any path</option><option value="none">Not decided</option>${opts(PATHS)}`) + sel("fStage", "Stage", `<option value="">Any stage</option>${opts(STAGES)}<option value="cleared">Cleared to sell</option>`));
     $("fBatch").insertAdjacentHTML("beforeend", `<option value="live">Added in the app</option>`);
     $("fSort").insertAdjacentHTML("afterend", `<button type="button" class="ib" id="lMoreF" aria-expanded="false">More filters</button>`);
-    $("count").insertAdjacentHTML("afterend", `<span class="tools"><button type="button" class="ib" id="lSel" aria-pressed="false" hidden>Select</button><span class="seg2" id="lView" role="group" aria-label="View"><button type="button" data-v="cards">Cards</button><button type="button" data-v="table">Table</button></span></span>`);
+    $("count").insertAdjacentHTML("afterend", `<span class="tools"><button type="button" class="ib" id="lSel" aria-pressed="false" hidden>Select</button><span class="seg2" id="lView" role="group" aria-label="View"><button type="button" data-v="cards">Cards</button><button type="button" data-v="table">Table</button><button type="button" data-v="kanban" id="lViewKanban" hidden>Kanban</button></span></span>`);
     document.body.insertAdjacentHTML("beforeend", `<div id="toast" popover="manual"></div>
       <div id="lBulk" role="region" aria-label="Change selected cars" hidden><b id="lN"></b><select id="bPath" aria-label="Set path"><option value="">Set path…</option>${opts(PATHS)}</select><select id="bStage" aria-label="Set stage"><option value="">Set stage…</option>${opts(STAGES)}</select><button type="button" class="ib need1" id="bToOur">&rarr; Our Yard</button><button type="button" class="ib need1" id="bToOther">&rarr; Other Yard</button><button type="button" class="ib need1" id="bSpot">Set spot</button><button type="button" class="ib need1" id="bClear">Cleared to sell</button><button type="button" class="ib" id="lAll">Select all showing</button><button type="button" class="ib" id="lStop">Done</button></div>
       <div id="lCardMenu" popover role="menu" aria-label="Vehicle actions"></div>
