@@ -5,8 +5,9 @@ window.VAL = (() => {
   let ready = false;
   const families = new Map();       // family_id -> row (READ-ONLY)
   const benchmarks = new Map();     // family_id -> [rows] (READ-ONLY)
-  const valuations = new Map();     // car_id -> car_valuations_v1 row
-  const verifiedByCar = new Map();  // car_id -> [car_verified_parts_v1 rows]
+  const valuations = new Map();     // car_id -> car_valuations row
+  const verifiedByCar = new Map();  // car_id -> [car_verified_parts rows]
+  let allVerifiedParts = [];        // flat list of all car_verified_parts rows (shared with LC)
   const byFamilyCars = new Map();   // family_id -> [car_id]
   const openAds = new Set();
   let icCrossOnly = false;
@@ -32,15 +33,15 @@ window.VAL = (() => {
 
   function init(c) { ctx = c; }
 
-  async function fetchAllRows(table) {
+  async function fetchAllRows(table, orderCol = "id") {
     const sb = ctx.sb;
     const all = [];
     const pageSize = 1000;
-    for (let from = 0; from < 20000; from += pageSize) {
+    for (let from = 0; from < 50000; from += pageSize) {
       const { data, error } = await sb
         .from(table)
         .select("*")
-        .order("id", { ascending: true })
+        .order(orderCol, { ascending: true })
         .range(from, from + pageSize - 1);
       if (error) return { data: null, error };
       const batch = data || [];
@@ -86,16 +87,25 @@ window.VAL = (() => {
     return Number.isFinite(val) && val > 0 ? val : 0;
   }
 
+  function sortVerifiedArr(arr) {
+    const statusRank = s => (s === "Gone" ? 2 : s === "Not seen" ? 1 : 0);
+    arr.sort((a, b) =>
+      (statusRank(a.verified_status) - statusRank(b.verified_status)) ||
+      (v1PartPriceMid(b) - v1PartPriceMid(a)) ||
+      String(a.part_key || "").localeCompare(String(b.part_key || ""))
+    );
+  }
+
   async function refresh() {
     families.clear(); benchmarks.clear(); valuations.clear(); verifiedByCar.clear(); byFamilyCars.clear();
+    allVerifiedParts = [];
     ready = false;
     if (!ctx?.isEditor()) return;
-    const sb = ctx.sb;
     const [fRes, bRes, vRes, vpRes] = await Promise.all([
-      sb.from("platform_families").select("*").limit(500),
-      sb.from("part_price_benchmarks").select("*").order("target_mid_cad", { ascending: false }).limit(1000),
-      sb.from("car_valuations_v1").select("*").limit(1000),
-      fetchAllRows("car_verified_parts_v1"),
+      fetchAllRows("platform_families", "family_id"),
+      fetchAllRows("part_price_benchmarks", "id"),
+      fetchAllRows("car_valuations", "car_id"),
+      fetchAllRows("car_verified_parts", "id"),
     ]);
     if (fRes.error || bRes.error || vRes.error) { ready = false; return; }
     ready = true;
@@ -103,6 +113,9 @@ window.VAL = (() => {
     for (const r of bRes.data || []) {
       if (!benchmarks.has(r.family_id)) benchmarks.set(r.family_id, []);
       benchmarks.get(r.family_id).push(r);
+    }
+    for (const arr of benchmarks.values()) {
+      arr.sort((a, b) => Number(b.target_mid_cad || 0) - Number(a.target_mid_cad || 0));
     }
     for (const r of vRes.data || []) {
       valuations.set(r.car_id, r);
@@ -112,19 +125,63 @@ window.VAL = (() => {
       }
     }
     if (!vpRes.error && vpRes.data) {
+      allVerifiedParts = vpRes.data;
       for (const r of vpRes.data) {
         if (!verifiedByCar.has(r.car_id)) verifiedByCar.set(r.car_id, []);
         verifiedByCar.get(r.car_id).push(r);
       }
-      const statusRank = s => (s === "Gone" ? 2 : s === "Not seen" ? 1 : 0);
-      for (const arr of verifiedByCar.values()) {
-        arr.sort((a, b) =>
-          (statusRank(a.verified_status) - statusRank(b.verified_status)) ||
-          (v1PartPriceMid(b) - v1PartPriceMid(a)) ||
-          String(a.part_key || "").localeCompare(String(b.part_key || ""))
-        );
-      }
+      for (const arr of verifiedByCar.values()) sortVerifiedArr(arr);
     }
+  }
+
+  function getVerifiedParts(carId) {
+    return verifiedByCar.get(carId) || [];
+  }
+
+  function getAllVerifiedParts() {
+    return allVerifiedParts;
+  }
+
+  function updateVerifiedPartCache(carId, partKey, patch) {
+    const arr = verifiedByCar.get(carId);
+    if (!arr) return false;
+    const row = arr.find(x => x.part_key === partKey);
+    if (!row) return false;
+    Object.assign(row, patch);
+    sortVerifiedArr(arr);
+    return true;
+  }
+
+  function getCarPartsSummary(c) {
+    const id = typeof c === "string" ? c : c?.id;
+    const rows = verifiedByCar.get(id) || [];
+    if (!rows.length) {
+      return {
+        audited: false, total: 0,
+        likelyGood: 0, notTested: 0, suspect: 0, gone: 0, notSeen: 0,
+        available: 0, pulled: 0, sold: 0,
+        label: "Not audited yet",
+      };
+    }
+    const invByKey = window.LC?.getCarInventoryMap?.(id) || null;
+    let likelyGood = 0, notTested = 0, suspect = 0, gone = 0, notSeen = 0, pulled = 0, sold = 0, available = 0;
+    for (const r of rows) {
+      const inv = invByKey?.get(r.part_key);
+      const pStatus = inv ? (window.LC?.normalizePartStatus?.(inv.part_status) || inv.part_status) : "on_car";
+      if (pStatus === "sold") { sold++; pulled++; }
+      else if (pStatus === "in_stock" || pStatus === "listed") { pulled++; }
+      const st = r.verified_status || "Not seen";
+      if (st === "Likely good") likelyGood++;
+      else if (st === "Not tested") notTested++;
+      else if (st === "Suspect") suspect++;
+      else if (st === "Gone") gone++;
+      else notSeen++;
+      if (pStatus !== "sold" && pStatus !== "scrapped" && st !== "Gone") available++;
+    }
+    const label = pulled > 0
+      ? `${available} available · ${pulled} pulled · ${gone} gone (${rows.length} audited)`
+      : `${likelyGood} likely good · ${available} available · ${gone} gone (${rows.length} audited)`;
+    return { audited: true, total: rows.length, likelyGood, notTested, suspect, gone, notSeen, available, pulled, sold, label };
   }
 
   function panelHit(c, partKey, partName) {
@@ -649,7 +706,7 @@ window.VAL = (() => {
             <small>${esc([c.decoded?.trim, c.spec?.engine_code, c.spec?.transmission_code].filter(Boolean).join(" · "))}</small>
             <small class="mono" style="color:var(--faint)">${esc(c.vin?.v || "VIN not read")}</small>
           </td>
-          <td>${e ? `<span class="chip">Tier ${esc(e.fam?.tier || "A")}</span>` : `<span class="chip">Other Yard</span>`}<small style="margin-top:3px">${esc(prim)}</small></td>
+          <td>${e ? `<span class="chip">Tier ${esc(e.fam?.tier || "A")}</span>` : `<span class="chip">Out-Sheet</span>`}<small style="margin-top:3px">${esc(prim)}</small></td>
           <td><span class="chip ${cls}">${esc(recTxt)}</span></td>
           <td class="num">${e ? CAD(e.scrapWhole) : "<span style='color:var(--faint)'>—</span>"}</td>
           <td class="num" style="color:var(--good)">${e ? `<b>${CAD(e.netDismantle)}</b><small>Gross ${CAD(e.grossMid)}</small>` : "<span style='color:var(--faint)'>—</span>"}</td>
@@ -801,7 +858,7 @@ window.VAL = (() => {
         <button type="button" class="val-kpi ${verdictFilter==="flip"?"on":""}" data-vtf="flip"><b>+${CAD(totalFlipUp)}</b><span>Flip Upside (${flipCnt})</span><small>If clean ≥+${CAD(ECON.flipHurdle)}</small></button>
         <button type="button" class="val-kpi ${verdictFilter==="dismantle"?"on":""}" data-vtf="dismantle"><b>${dismCnt} <small style="display:inline;color:var(--mute)">cars</small></b><span>Dismantle</span><small>Live Car-Part comps</small></button>
         <button type="button" class="val-kpi ${verdictFilter==="crush"?"on":""}" data-vtf="crush"><b>${crushCnt} <small style="display:inline;color:var(--mute)">cars</small></b><span>Crush Floor</span><small>Save bay hours</small></button>
-        <button type="button" class="val-kpi ${tierFilter==="dup"?"on":""}" data-vtier="dup"><b>${(totalV1Parts || totalBench).toLocaleString("en-CA")} ${totalV1Parts ? "Audited" : "Live"}</b><span>${totalV1Parts ? "V1 Discrete Parts" : "Car-Part Comps"}</span><small>${families.size} families · ${dupCnt} dups</small></button>
+        <button type="button" class="val-kpi ${tierFilter==="dup"?"on":""}" data-vtier="dup"><b>${(totalV1Parts || totalBench).toLocaleString("en-CA")} ${totalV1Parts ? "Audited" : "Live"}</b><span>${totalV1Parts ? "Audited Parts" : "Car-Part Comps"}</span><small>${families.size} families · ${dupCnt} dups</small></button>
       </div>
       <details class="val-econ-wrap" id="vTopEconDet" ${isTopEconOpen ? "open" : ""}>
         <summary class="val-econ-sum"><span id="vTopEconSum">${fmtEconSummary()}</span><em>Adjust ▾</em></summary>
@@ -855,8 +912,8 @@ window.VAL = (() => {
     }
     tr.innerHTML = `
       <div class="seg2 val-scope" role="group" aria-label="Inventory scope">
-        <button type="button" data-vscope="in" aria-pressed="${sheetVal==="in"}">Our Owned (${ownedCnt})</button>
-        <button type="button" data-vscope="out" aria-pressed="${sheetVal==="out"}">Other Yard (${otherCnt})</button>
+        <button type="button" data-vscope="in" aria-pressed="${sheetVal==="in"}">In-Sheet (${ownedCnt})</button>
+        <button type="button" data-vscope="out" aria-pressed="${sheetVal==="out"}">Out-Sheet (${otherCnt})</button>
         <button type="button" data-vscope="" aria-pressed="${sheetVal===""}">All (${cars.length})</button>
       </div>
       ${sheetVal !== "out" ? `
@@ -867,7 +924,7 @@ window.VAL = (() => {
       <div class="val-pgroup" style="margin-left:auto">
         ${[["all", "All Tiers"], ["A", `Tier A (${tA})`], ["B", `Tier B (${tB})`], ["C", `Tier C (${tC})`], ["dup", `Duplicates (${dupCnt})`]]
           .map(([k, lbl]) => `<button type="button" class="val-tpill" data-vtier="${k}" aria-pressed="${tierFilter===k}">${lbl}</button>`).join("")}
-      </div>` : `<span style="font-size:12.5px;color:var(--mute);align-self:center">Background yard archive (${otherCnt} unclaimed cars). Open any car → Summary tab to link it to your ${families.size} priced platform families if acquired.</span>`}
+      </div>` : `<span style="font-size:12.5px;color:var(--mute);align-self:center">Out-Sheet background yard archive (${otherCnt} cars). Open any car → Summary tab to move it In-Sheet or link it to your ${families.size} priced platform families.</span>`}
     `;
     tr.querySelectorAll("[data-vscope]").forEach(b => b.onclick = () => {
       const fs = document.getElementById("fSheet");
@@ -886,7 +943,7 @@ window.VAL = (() => {
     if (!ready) {
       const ownedCnt = (ctx?.getCars?.() || []).filter(x => x.sheet_match?.yard_id).length;
       return `<div class="box"><h3>Halifax Valuation Engine <small>Live Comps · Editors only</small></h3>
-        <p class="hint" style="margin:0">Run <code>app/v1/setup_v1_isolation.sql</code> once in your Supabase SQL Editor to turn on V1 isolated valuation, Car-Part Canada price bars, Decision Gauges, and Cross-Model Interchange across ${ownedCnt ? `your ${ownedCnt} owned cars` : "your owned cars"}.</p></div>`;
+        <p class="hint" style="margin:0">Valuation tables are not available right now${ownedCnt ? ` for your ${ownedCnt} In-Sheet cars` : ""}.</p></div>`;
     }
     const e = evalCar(c);
     if (!e) {
@@ -1000,7 +1057,7 @@ window.VAL = (() => {
           <div><span>Est. Net After Labor</span><b class="grn">${CAD(e.netDismantle)}</b></div>
         </div>
         <div class="val-phdr">
-          <h3 style="margin:0">${e.hasV1 ? "V1 Audited Parts &amp; Live Car-Part.com Canada Price Bars" : "Live Car-Part.com Canada Price Bars"} <small>${e.parts.length} ${e.hasV1 ? "discrete audited parts" : "benchmarked assemblies"} · Halifax NS (B3K 1A1)</small></h3>
+          <h3 style="margin:0">${e.hasV1 ? "Audited Parts &amp; Live Car-Part.com Canada Price Bars" : "Live Car-Part.com Canada Price Bars"} <small>${e.parts.length} ${e.hasV1 ? "discrete audited parts" : "benchmarked assemblies"} · Halifax NS (B3K 1A1)</small></h3>
           <div class="summary">
             <button type="button" class="ib" data-vpf="all" aria-pressed="${partFilter==="all"}" style="height:32px;font-size:12.5px">All (${e.parts.length})</button>
             <button type="button" class="ib" data-vpf="p1" aria-pressed="${partFilter==="p1"}" style="height:32px;font-size:12.5px">Pull 1st</button>
@@ -1026,7 +1083,7 @@ window.VAL = (() => {
                   </div>
                   <div class="val-pmeta">
                     <span class="chip path">${esc(PULL_LABEL[b.pull_priority] || b.pull_priority)}</span>
-                    <span class="chip good val-hide-m">${b._v1 ? "V1 Audited" : "Live Car-Part"}</span>
+                    <span class="chip good val-hide-m">${b._v1 ? "Audited" : "Live Car-Part"}</span>
                     <span class="chip ${gradeCls} val-hide-m">${esc(item.grade)}</span>
                     <span class="chip val-hide-m">${item.hrs}h</span>
                     ${caCnt > 0 && caCnt <= 25 ? `<span class="chip warn">Scarce: ${caCnt} in CA</span>` : `<span class="chip val-only-m">${caCnt} in CA</span>`}
@@ -1044,7 +1101,7 @@ window.VAL = (() => {
               </div>
               ${isOpen ? `<div class="val-drawer">
                 <div class="val-dtop">
-                  <label>Stamped OEM # (${b._v1 ? "saves to V1 DB" : "preview only"}): <input data-voem="${esc(bidStr)}" value="${esc(b.oem_part_number || "")}" placeholder="Type stamped part #"></label>
+                  <label>Stamped OEM # (${b._v1 ? "saves to DB" : "preview only"}): <input data-voem="${esc(bidStr)}" value="${esc(b.oem_part_number || "")}" placeholder="Type stamped part #"></label>
                   <button type="button" class="ib" data-vsaveoem="${esc(bidStr)}" style="height:34px;font-size:12.5px">Save OEM #</button>
                   <a class="ib" style="height:34px;font-size:12.5px;text-decoration:none" href="${esc(ad.catUrl)}" target="_blank" rel="noopener">OEM Catalog ↗</a>
                   <button type="button" class="ib pri" data-vcopy="${esc(bidStr)}" style="height:34px;font-size:12.5px">Copy Ad</button>
@@ -1060,7 +1117,7 @@ window.VAL = (() => {
 
   function renderInterchangeTab(c) {
     const esc = ctx.esc;
-    if (!ready) return `<div class="box"><h3>Buyer Interchange</h3><p class="hint" style="margin:0">Run <code>app/v1/setup_v1_isolation.sql</code> in Supabase first.</p></div>`;
+    if (!ready) return `<div class="box"><h3>Buyer Interchange</h3><p class="hint" style="margin:0">Valuation &amp; interchange tables are not available right now.</p></div>`;
     const e = evalCar(c);
     if (!e) return `<div class="box"><h3>Buyer Interchange</h3><p class="hint" style="margin:0">Not linked to a priced platform family yet. Open the Summary tab to check existing families.</p></div>`;
     const rows = e.parts.filter(x => !icCrossOnly || x.b.cross_model);
@@ -1129,23 +1186,23 @@ window.VAL = (() => {
     const ap = dlg.querySelector("#vApplyPath");
     if (ap) ap.onclick = () => { const e = evalCar(c); if (e) ctx.quick(c.id, { path: e.recLivePath }, `Path set to ${e.recLivePath}`); };
 
-    // Persistent 4-switch Yard Simulator -> saves to isolated Supabase car_valuations_v1.sim_state
+    // Persistent 4-switch Yard Simulator -> saves to Supabase car_valuations.sim_state
     dlg.querySelectorAll("[data-vsim]").forEach(b => b.onclick = async () => {
       const cv = valuations.get(c.id); if (!cv) return;
       const nextSim = { ...(cv.sim_state || {}), [b.dataset.vsim]: b.dataset.vval };
       cv.sim_state = nextSim;
       ctx.redraw(c);
-      const { error } = await sb.from("car_valuations_v1").update({ sim_state: nextSim, updated_at: new Date().toISOString() }).eq("car_id", c.id);
+      const { error } = await sb.from("car_valuations").update({ sim_state: nextSim, updated_at: new Date().toISOString() }).eq("car_id", c.id);
       ctx.toast(error ? ctx.why(error) : "Diagnostic saved");
     });
 
-    // Pull checkboxes -> saves to isolated Supabase car_valuations_v1.pull_overrides
+    // Pull checkboxes -> saves to Supabase car_valuations.pull_overrides
     dlg.querySelectorAll("[data-vpchk]").forEach(cb => cb.onchange = async () => {
       const cv = valuations.get(c.id); if (!cv) return;
       const nextOv = { ...(cv.pull_overrides || {}), [cb.dataset.vpchk]: cb.checked };
       cv.pull_overrides = nextOv;
       ctx.redraw(c);
-      const { error } = await sb.from("car_valuations_v1").update({ pull_overrides: nextOv, updated_at: new Date().toISOString() }).eq("car_id", c.id);
+      const { error } = await sb.from("car_valuations").update({ pull_overrides: nextOv, updated_at: new Date().toISOString() }).eq("car_id", c.id);
       if (error) ctx.toast(ctx.why(error));
     });
 
@@ -1177,16 +1234,16 @@ window.VAL = (() => {
       const e = evalCar(c);
       const item = e?.parts.find(x => String(x.b.id) === bid);
       if (!item?.b?._v1) {
-        return ctx.toast("Read-only fallback benchmark — OEM # can only be saved on audited V1 parts.");
+        return ctx.toast("Read-only fallback benchmark — OEM # can only be saved on audited parts.");
       }
-      let { error } = await sb.from("car_verified_parts_v1").update({ oem_part_number: val, updated_at: new Date().toISOString() }).eq("id", item.b.id);
+      let { error } = await sb.from("car_verified_parts").update({ oem_part_number: val, updated_at: new Date().toISOString() }).eq("id", item.b.id);
       if (error && /updated_at/i.test(String(error.message || ""))) {
-        ({ error } = await sb.from("car_verified_parts_v1").update({ oem_part_number: val }).eq("id", item.b.id));
+        ({ error } = await sb.from("car_verified_parts").update({ oem_part_number: val }).eq("id", item.b.id));
       }
       if (error) return ctx.toast(ctx.why(error));
       const row = (verifiedByCar.get(c.id) || []).find(x => String(x.id) === bid);
       if (row) row.oem_part_number = val || "";
-      ctx.toast("OEM # saved to V1 audited part");
+      ctx.toast("OEM # saved to audited part");
       ctx.redraw(c);
     });
     dlg.querySelectorAll("[data-vcopy]").forEach(b => b.onclick = () => {
@@ -1219,7 +1276,7 @@ window.VAL = (() => {
       const top = data[0];
       resEl.innerHTML = `Match found: <b>${ctx.esc(top.label)}</b> (${top.benchmarked_parts} live benchmarks). <button type="button" class="ib pri" id="vLinkFam" style="height:32px;font-size:12.5px;margin-left:8px">Link This Car</button>`;
       dlg.querySelector("#vLinkFam").onclick = async () => {
-        const { error: uErr } = await sb.from("car_valuations_v1").upsert({ car_id: c.id, family_id: top.family_id, curb_weight_tonnes: 1.5, recommended_path: "Dismantle" }, { onConflict: "car_id" });
+        const { error: uErr } = await sb.from("car_valuations").upsert({ car_id: c.id, family_id: top.family_id, curb_weight_tonnes: 1.5, recommended_path: "Dismantle" }, { onConflict: "car_id" });
         if (uErr) return ctx.toast(ctx.why(uErr));
         await refresh();
         ctx.toast("Linked to " + top.label);
@@ -1234,5 +1291,5 @@ window.VAL = (() => {
     return !error && data?.length ? data[0] : null;
   }
 
-  return { init, refresh, get ready() { return ready; }, getLaborRate: () => ECON.laborRate, hasValuation, evalCar, chips, card, match, resetFilters, hasActiveFilter, renderHeader, renderTable, handleTableSort, searchHit, sortScore, renderValuationTab, renderInterchangeTab, bind, checkNewCarFamily };
+  return { init, refresh, get ready() { return ready; }, getLaborRate: () => ECON.laborRate, getVerifiedParts, getAllVerifiedParts, updateVerifiedPartCache, getCarPartsSummary, hasValuation, evalCar, chips, card, match, resetFilters, hasActiveFilter, renderHeader, renderTable, handleTableSort, searchHit, sortScore, renderValuationTab, renderInterchangeTab, bind, checkNewCarFamily };
 })();

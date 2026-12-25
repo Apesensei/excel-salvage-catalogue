@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<title>Excel Auto Salvage · Yard Catalogue V1.0</title>
+<title>Excel Auto Salvage · Yard OS</title>
 <style>
 :root{
   --bg:#f4f3ef;--panel:#fff;--ink:#151619;--mute:#5d5c58;--faint:#76746f;--line:#e3e1db;--line2:#cfccc4;
@@ -133,22 +133,31 @@ ul.ask li{margin:3px 0}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
-<link rel="stylesheet" href="live.css?v=20261225v1">
+<link rel="stylesheet" href="live.css?v=20261225v2">
 </head>
-<body>
+<body class="staff-locked">
+<div id="staffGate" class="staff-gate" role="region" aria-label="Staff sign-in">
+  <div class="staff-card">
+    <div class="staff-head">
+      <span class="staff-badge">Internal Staff Only</span>
+      <h1>Excel Auto Salvage &middot; Internal Yard OS</h1>
+      <p>Halifax, NS &middot; Checking staff session&hellip;</p>
+    </div>
+  </div>
+</div>
 <header class="wrap">
-  <div class="brand"><h1>Excel Auto Salvage</h1><span class="tag" style="background:#e2f1e6;color:#1c6b34">V1.0 · Full 86-Car Parts Audit</span><span class="tag">Halifax, NS · Salvage &amp; Parts</span></div>
-  <p class="lede">Full Discrete Parts Catalogue &amp; Parts Warehouse OS — 86 owned cars · 3,380 audited parts · live Car-Part.com Canada pricing.</p>
-  <div class="links"><a href="../vins.html">VINs still to read &rarr;</a></div>
+  <div class="brand"><h1>Excel Auto Salvage</h1><span class="tag" style="background:#e2f1e6;color:#1c6b34">Excel Auto Salvage &middot; Yard OS</span><span class="tag">Halifax, NS &middot; Salvage &amp; Parts</span></div>
+  <p class="lede">Internal Yard OS — In-Sheet &amp; Out-Sheet vehicles, audited parts catalog, live Car-Part.com Canada pricing &amp; Parts Warehouse.</p>
+  <div class="links"><a href="../">Public Catalog &nearr;</a></div>
   <div class="stats" id="stats"></div>
 </header>
 <div class="bar"><div class="wrap">
   <label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <input type="search" id="q" placeholder="Search any part, OEM #, car, VIN, or buyer model across all 86 cars (e.g. headlight, alternator, Kona)..." aria-label="Search" autocomplete="off"></label>
+    <input type="search" id="q" placeholder="Search any part, OEM #, car, VIN, or buyer model (e.g. headlight, alternator, Kona)..." aria-label="Search" autocomplete="off"></label>
   <div class="fl"><select id="fMake" aria-label="Make"></select>
   <select id="fDmg" aria-label="Damage"><option value="">Any condition</option><option value="none">No visible damage</option><option value="dmg">Damaged</option><option value="bags">Airbags deployed</option><option value="whole">Sell-whole candidates</option></select>
   <select id="fVin" aria-label="VIN"><option value="">Any VIN</option><option value="ok">VIN confirmed</option><option value="bad">VIN missing or partly read</option></select>
-  <select id="fSheet" aria-label="In sheet"><option value="">In sheet or not</option><option value="in">In the sheet</option><option value="out">Not in the sheet</option></select>
+  <select id="fSheet" aria-label="Inventory list"><option value="">In-Sheet or Out-Sheet</option><option value="in">In-Sheet</option><option value="out">Out-Sheet</option></select>
   <select id="fPhoto" aria-label="Photos needed"><option value="">Any photos</option><option value="any">Needs photos</option><option value="around">Not shot all around</option><option value="VIN">Needs VIN photo</option><option value="Interior">Needs interior or airbags</option><option value="Engine">Needs engine bay</option><option value="Odometer">Needs odometer</option></select>
   <select id="fBatch" aria-label="Photo batch"><option value="">All batches</option><option value="b1">Batch 1</option><option value="b2">Batch 2</option><option value="b3">Batch 3</option></select>
   <select id="fSort" aria-label="Sort"><option value="id">Sort: default</option><option value="make">Sort: make</option><option value="new">Sort: newest</option><option value="old">Sort: oldest</option><option value="good">Sort: most good parts</option></select>
@@ -159,9 +168,9 @@ ul.ask li{margin:3px 0}
 <dialog id="dlg" aria-labelledby="dTitle"></dialog>
 <script src="supabase.js"></script>
 <script src="config.js"></script>
-<script src="valuation.js?v=20261225v1"></script>
-<script src="lifecycle.js?v=20261225v1"></script>
-<script src="live.js?v=20261225v1"></script>
+<script src="valuation.js?v=20261225v2"></script>
+<script src="lifecycle.js?v=20261225v2"></script>
+<script src="live.js?v=20261225v2"></script>
 
 <script>
 let CARS = []; // filled by load(); app/live/live.js (the editable version) hooks in through window.LIVE
@@ -184,7 +193,11 @@ const specLine = c => c.spec.engine_code ? c.spec.engine_code + (c.spec.transmis
 const yr = c => +(String(c.decoded.year || c.decoded.year_est || "").match(/\d{4}/) || [0])[0]; // first year of a range, for sorting
 const damaged = c => c.damage.primary !== "None visible"; // empty = no body photo to judge from
 const whole = c => /^Candidate/.test(c.sell_whole || "");
-const goodN = c => c.parts.filter(p => p.status === "Likely good").length;
+const goodN = c => {
+  const s = window.VAL?.getCarPartsSummary?.(c);
+  if (s) return s.audited ? s.likelyGood : -1;
+  return (c.parts || []).filter(p => p.status === "Likely good").length;
+};
 const sheetBasis = b => (b || "").replace(/run-1 list|run-1 car|run 1/gi, "earlier list");
 
 function diagram(p, w) {
@@ -199,7 +212,17 @@ function diagram(p, w) {
     ${z("Left taillight",8,170,14,10)}${z("Right taillight",78,170,14,10)}${z("Rear bumper",18,182,64,14,6)}
   </svg>`;
 }
-const partBar = c => { const n = c.parts.length || 1; return STATUS.map(([s, cls]) => { const k = c.parts.filter(p => p.status === s).length; return k ? `<i class="${cls}" style="width:${k / n * 100}%" title="${s}: ${k}"></i>` : ""; }).join(""); };
+const partBar = c => {
+  const s = window.VAL?.getCarPartsSummary?.(c);
+  if (s) {
+    if (!s.audited) return "";
+    const n = s.total || 1;
+    const cnt = {"Likely good": s.likelyGood, "Not tested": s.notTested, "Suspect": s.suspect, "Gone": s.gone, "Not seen": s.notSeen};
+    return STATUS.map(([st, cls]) => cnt[st] ? `<i class="${cls}" style="width:${cnt[st] / n * 100}%" title="${st}: ${cnt[st]}"></i>` : "").join("");
+  }
+  const n = (c.parts || []).length || 1;
+  return STATUS.map(([st, cls]) => { const k = (c.parts || []).filter(p => p.status === st).length; return k ? `<i class="${cls}" style="width:${k / n * 100}%" title="${st}: ${k}"></i>` : ""; }).join("");
+};
 const hero = c => c.cover || (c.photos.find(p => p.type === "front") || c.photos.find(p => !["vin","jamb"].includes(p.type)) || c.photos[0] || {}).file;
 
 // What still has to be shot, from the photo types we hold and the panels nobody could see.
@@ -236,7 +259,10 @@ function chips(c) {
 function card(c) {
   if (window.VAL?.card) { const v = VAL.card(c); if (v) return v; }
   const h = hero(c);
-  const badge = document.body.classList.contains("has-val") ? "Other Yard" : "Not in sheet";
+  const badge = "Out-Sheet";
+  const ps = window.VAL?.getCarPartsSummary?.(c);
+  const barHtml = (!ps || ps.audited) ? `<div class="pbar">${partBar(c)}</div>` : "";
+  const legendTxt = ps ? (ps.audited ? esc(ps.label) : "Not audited yet") : `${goodN(c)} of ${(c.parts || []).length} parts likely good`;
   return `<article class="card" data-id="${esc(c.id)}" tabindex="0" role="button" aria-label="${esc(ymm(c))}">
     <div class="ph">${h ? `<img loading="lazy" decoding="async" src="${img(h, "thumb")}" alt="">` : ""}${c.sheet_match.yard_id ? "" : `<span class="ns">${badge}</span>`}<span class="n">${c.photos.length} photo${c.photos.length === 1 ? "" : "s"}</span></div>
     <div class="cb">
@@ -247,8 +273,8 @@ function card(c) {
       <div class="mini">${diagram(c.panels, 54)}</div>
       <div class="chips">${chips(c)}</div>
       ${fPhoto.value ? `<div class="shoot"><b>Shoot:</b>${shots(c)}</div>` : ""}
-      <div class="pbar">${partBar(c)}</div>
-      <div class="plegend">${goodN(c)} of ${c.parts.length} parts likely good</div>
+      ${barHtml}
+      <div class="plegend">${legendTxt}</div>
     </div>${window.LIVE?.cardBar?.(c) || ""}</article>`;
 }
 
@@ -338,7 +364,7 @@ function render() {
     : so === "make" ? (a, b) => ymm(a).replace(/^\d{4}(–\d{4}| or newer)? /, "").localeCompare(ymm(b).replace(/^\d{4}(–\d{4}| or newer)? /, ""))
     : so === "new" ? (a, b) => yr(b) - yr(a) : so === "old" ? (a, b) => (yr(a) || 9999) - (yr(b) || 9999)
     : so === "good" ? (a, b) => goodN(b) - goodN(a) : (a, b) => (ph ? !!b.need.around.length - !!a.need.around.length : 0) || key(a).localeCompare(key(b))); // photo lists: missing sides first
-  grid.innerHTML = list.length && window.LIVE?.table() || (list.length ? list.map(card).join("") : `<div class="empty">No cars match these filters.${window.LIVE && s === "in" ? (document.body.classList.contains("has-val") ? " Only Our Owned cars are showing — switch to “Other Yard” or “All” above to search the rest." : " Only cars in the sheet are showing: pick “In sheet or not” to look through all of them.") : ""}</div>`);
+  grid.innerHTML = list.length && window.LIVE?.table() || (list.length ? list.map(card).join("") : `<div class="empty">No cars match these filters.${window.LIVE && s === "in" ? " Only In-Sheet cars are showing — switch to “Out-Sheet” or “All” above to search the rest." : ""}</div>`);
   window.LIVE && LIVE.after();
   $("count").textContent = `${list.length} of ${CARS.length} cars`;
   const any = F.some(id => $(id).value !== base(id)) || Boolean(window.VAL?.hasActiveFilter?.()) || Boolean(window.LC?.hasActiveStageFilter?.() || window.LC?.hasActiveFilter?.());

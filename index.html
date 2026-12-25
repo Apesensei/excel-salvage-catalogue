@@ -1,370 +1,301 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="robots" content="noindex,nofollow">
-<title>Excel Auto Salvage · Yard catalogue</title>
-<style>
-:root{
-  --bg:#f3f2ee;--panel:#fff;--ink:#17171a;--mute:#6d6c68;--faint:#9a9893;--line:#e4e2dc;--line2:#d4d1ca;
-  --good:#23753a;--good-bg:#e3f1e5;--warn:#9a5b00;--warn-bg:#fcefd7;--bad:#b3261e;--bad-bg:#fbe4e1;--info:#1f4e8c;--info-bg:#e5edf8;--na-bg:#ecebe7;
-  --acc:#17171a;--r:14px;--shadow:0 1px 2px rgba(0,0,0,.04),0 4px 14px rgba(0,0,0,.05)
-}
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
-a{color:var(--info)}
-button{font:inherit;color:inherit}
-.wrap{max-width:1320px;margin:auto;padding:0 20px}
-
-/* header */
-header{padding:28px 0 18px}
-.brand{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
-h1{font-size:26px;letter-spacing:-.02em;margin:0;font-weight:700}
-.tag{font-size:12px;font-weight:600;color:var(--warn);background:var(--warn-bg);padding:3px 9px;border-radius:99px}
-.lede{color:var(--mute);margin:8px 0 0;max-width:760px}
-.links{margin-top:10px;display:flex;gap:16px;flex-wrap:wrap;font-size:14px}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:20px}
-.stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;text-align:left;cursor:pointer;transition:border-color .15s,transform .15s}
-.stat:hover{border-color:var(--line2);transform:translateY(-1px)}
-.stat.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
-.stat b{display:block;font-size:24px;font-weight:700;letter-spacing:-.02em}
-.stat span{font-size:12.5px;color:var(--mute)}
-
-/* filter bar */
-.bar{position:sticky;top:0;z-index:5;background:rgba(243,242,238,.92);backdrop-filter:saturate(1.4) blur(10px);-webkit-backdrop-filter:saturate(1.4) blur(10px);border-bottom:1px solid var(--line)}
-.bar .wrap{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding-top:10px;padding-bottom:10px}
-.search{flex:1 1 260px;position:relative}
-.search input{width:100%;height:40px;border:1px solid var(--line2);border-radius:10px;padding:0 12px 0 36px;font:inherit;background:#fff}
-.search svg{position:absolute;left:11px;top:11px;color:var(--faint)}
-select{height:40px;border:1px solid var(--line2);border-radius:10px;padding:0 30px 0 10px;font:inherit;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%236d6c68'/%3E%3C/svg%3E") no-repeat right 11px center;-webkit-appearance:none;appearance:none;max-width:200px}
-select.set{border-color:var(--ink);font-weight:600}
-.count{font-size:13px;color:var(--mute);margin-left:auto;white-space:nowrap}
-.reset{border:0;background:none;color:var(--info);cursor:pointer;font-size:13px;padding:0 4px;display:none}
-.reset.show{display:inline}
-
-/* grid + cards */
-main{padding-top:18px;padding-bottom:70px;display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;cursor:pointer;display:flex;flex-direction:column;text-align:left;padding:0;box-shadow:var(--shadow);transition:transform .15s,box-shadow .15s,border-color .15s}
-.card:hover{transform:translateY(-2px);box-shadow:0 2px 4px rgba(0,0,0,.05),0 10px 26px rgba(0,0,0,.09);border-color:var(--line2)}
-.card:focus-visible{outline:2px solid var(--info);outline-offset:2px}
-.ph{aspect-ratio:4/3;background:var(--na-bg);position:relative;overflow:hidden}
-.ph img{width:100%;height:100%;object-fit:cover;display:block}
-.ph .ns{position:absolute;right:10px;top:10px;background:#fff;color:var(--warn);font-size:11.5px;padding:4px 8px;border-radius:7px;font-weight:600}
-.ph .n{position:absolute;right:10px;bottom:10px;background:rgba(15,15,18,.6);color:#fff;font-size:11.5px;padding:3px 8px;border-radius:7px}
-.cb{padding:12px 14px 14px;display:grid;grid-template-columns:1fr 54px;gap:2px 12px;flex:1}
-.ymm{font-weight:650;font-size:16.5px;letter-spacing:-.01em;line-height:1.25}
-.sub{color:var(--mute);font-size:13px}
-.vin{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mute);margin-top:2px}
-.vin b{font-family:inherit;font-weight:600}
-.mini{grid-column:2;grid-row:1/5;align-self:start}
-.chips{display:flex;gap:5px;flex-wrap:wrap;grid-column:1/3;margin-top:9px}
-.chip{font-size:12px;padding:3px 8px;border-radius:99px;background:var(--na-bg);color:var(--mute);white-space:nowrap;font-weight:500}
-.chip.good{background:var(--good-bg);color:var(--good)}.chip.warn{background:var(--warn-bg);color:var(--warn)}.chip.bad{background:var(--bad-bg);color:var(--bad)}.chip.info{background:var(--info-bg);color:var(--info)}
-.shoot{grid-column:1/3;display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-top:9px;padding-top:9px;border-top:1px solid var(--line);font-size:12.5px}
-.pbar{grid-column:1/3;display:flex;height:6px;border-radius:3px;overflow:hidden;margin-top:11px;background:var(--na-bg)}
-.pbar i{display:block}
-.plegend{grid-column:1/3;font-size:12px;color:var(--mute);margin-top:4px}
-.s-good{background:#3c9a55}.s-test{background:#7fa6d6}.s-sus{background:#e0a23a}.s-gone{background:#c9473d}.s-na{background:#cfcdc7}
-.empty{grid-column:1/-1;color:var(--mute);text-align:center;padding:60px 0}
-
-/* detail */
-dialog{width:min(1080px,100vw);max-width:100vw;max-height:100dvh;height:min(940px,100dvh);border:0;border-radius:18px;padding:0;background:var(--bg);overflow:hidden}
-dialog[open]{display:flex;flex-direction:column}
-dialog::backdrop{background:rgba(16,16,18,.6)}
-@media(max-width:700px){dialog{border-radius:0;height:100dvh}}
-.dh{display:flex;gap:10px;align-items:center;padding:12px 14px 12px 20px;background:#fff;border-bottom:1px solid var(--line);flex:0 0 auto}
-.dh h2{margin:0;font-size:18px;font-weight:700;letter-spacing:-.01em;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dh h2 small{font-weight:500;color:var(--mute);font-size:14px}
-.ib{border:1px solid var(--line2);background:#fff;border-radius:9px;height:36px;min-width:36px;padding:0 10px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13.5px}
-.ib:hover{border-color:var(--ink)}
-.ib:disabled{opacity:.35;cursor:default}
-.db{overflow-y:auto;padding:16px 20px 30px;display:grid;gap:14px;flex:1;align-content:start;grid-auto-rows:max-content}
-.viewer{background:#111;border-radius:14px;overflow:hidden;position:relative}
-.viewer .big{width:100%;height:min(56vh,520px);object-fit:contain;display:block;background:#111}
-.viewer .nav{position:absolute;top:50%;transform:translateY(-50%);width:42px;height:42px;border-radius:50%;border:0;background:rgba(255,255,255,.9);cursor:pointer;font-size:20px;line-height:1}
-.viewer .prev{left:10px}.viewer .next{right:10px}
-.viewer .cap{position:absolute;left:10px;bottom:10px;background:rgba(0,0,0,.6);color:#fff;font-size:12.5px;padding:4px 9px;border-radius:7px}
-.viewer .open{position:absolute;right:10px;bottom:10px;background:rgba(0,0,0,.6);color:#fff;font-size:12.5px;padding:4px 9px;border-radius:7px;text-decoration:none}
-.thumbs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:thin}
-.thumbs button{flex:0 0 auto;border:2px solid transparent;border-radius:9px;padding:0;background:none;cursor:pointer;overflow:hidden}
-.thumbs button.on{border-color:var(--ink)}
-.thumbs img{height:64px;width:86px;object-fit:cover;display:block}
-.summary{display:flex;gap:6px;flex-wrap:wrap}
-.box{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px}
-.box h3{margin:0 0 10px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
-.note{margin:0;font-size:14.5px}
-.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 20px;font-size:14px}
-.kv div span{display:block;color:var(--mute);font-size:12px;margin-bottom:1px}
-.kv .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px}
-.cols{display:grid;grid-template-columns:190px 1fr;gap:14px}
-@media(max-width:700px){.cols{grid-template-columns:1fr}}
-table{width:100%;border-collapse:collapse;font-size:13.5px}
-td{padding:7px 6px;border-top:1px solid var(--line);vertical-align:top}
-tr:first-child td{border-top:0}
-td:first-child{color:var(--mute);width:38%}
-.st{font-weight:650;white-space:nowrap}
-.st.good{color:var(--good)}.st.warn{color:var(--warn)}.st.bad{color:var(--bad)}.st.na{color:var(--faint)}.st.info{color:var(--info)}
-.pnote{color:var(--mute)}
-.ref{color:var(--faint);font-size:12px}
-details.parts{border-top:1px solid var(--line)}
-details.parts:first-of-type{border-top:0}
-details.parts summary{cursor:pointer;padding:9px 0;display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;list-style:none}
-details.parts summary::-webkit-details-marker{display:none}
-details.parts summary::after{content:"+";margin-left:auto;color:var(--faint);font-weight:400;font-size:18px}
-details.parts[open] summary::after{content:"–"}
-details.parts summary i{width:10px;height:10px;border-radius:3px;display:inline-block}
-details.parts summary em{font-style:normal;color:var(--mute);font-weight:500}
-ul.ask{margin:0;padding-left:18px;font-size:14px}
-ul.ask li{margin:3px 0}
-.legend{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:8px}
-.foot{grid-column:1/-1;text-align:center;color:var(--faint);font-size:12.5px;padding-top:20px}
-.fl{display:contents}
-@media(max-width:700px){
-  header{padding:18px 0 12px}h1{font-size:22px}.lede{font-size:14px}
-  .stats{grid-template-columns:repeat(3,1fr);gap:7px;margin-top:14px}.stat{padding:8px 10px}.stat b{font-size:19px}.stat span{font-size:11px;line-height:1.25;display:block}
-  .wrap{padding:0 14px}.search{flex:1 1 100%}
-  .fl{display:flex;gap:7px;overflow-x:auto;width:100%;align-items:center;scrollbar-width:none}.fl::-webkit-scrollbar{display:none}
-  .fl select{flex:0 0 auto;height:36px;font-size:14px}.count{margin-left:4px}
-  main{grid-template-columns:1fr;gap:12px}
-  .viewer .big{height:42vh}.db{padding:12px 12px 30px}.dh{padding:10px 10px 10px 14px}.dh h2{font-size:16px}.dh h2 small{display:none}
-}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Excel Auto Salvage · Halifax Used Auto Parts &amp; Donor Vehicles</title>
+  <meta name="description" content="Search live OEM used auto parts and donor vehicles at Excel Auto Salvage in Halifax, Nova Scotia. In-stock pulled parts and pull-to-order assemblies with local pickup and Maritime shipping.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Excel Auto Salvage">
+  <meta property="og:title" content="Excel Auto Salvage · Halifax Used Auto Parts &amp; Donor Vehicles">
+  <meta property="og:description" content="Browse live donor vehicles and thousands of available OEM used auto parts in Halifax, NS. Search by part, vehicle, engine code, OEM number, or interchange.">
+  <meta property="og:locale" content="en_CA">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Excel Auto Salvage · Halifax Used Auto Parts &amp; Donor Vehicles">
+  <meta name="twitter:description" content="Live donor vehicles and OEM used auto parts inventory in Halifax, Nova Scotia.">
+  <meta name="theme-color" content="#f5f4f0">
+  <link rel="preconnect" href="https://frunxxdblzgwumrjgkik.supabase.co" crossorigin>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318191d'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23d97706' stroke-width='2.6'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23f5f4f0'/%3E%3Cpath d='M16 7v4M16 21v4M7 16h4M21 16h4' stroke='%23f5f4f0' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="buyer.css">
 </head>
 <body>
-<header class="wrap">
-  <div class="brand"><h1>Excel Auto Salvage</h1><span class="tag">Preliminary yard catalogue</span></div>
-  <p class="lede">Every car photographed in the yard in December 2026, with its VIN, specs, damage by panel and a first parts list. Nothing has been started or taken apart yet, so grades come from the photos, and each one names the photo it came from.</p>
-  <div class="links"><a href="vins.html">VINs still to read &rarr;</a></div>
-  <div class="stats" id="stats"></div>
-</header>
-<div class="bar"><div class="wrap">
-  <label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <input type="search" id="q" placeholder="Search VIN, make, model, plate, engine code" aria-label="Search" autocomplete="off"></label>
-  <div class="fl"><select id="fMake" aria-label="Make"></select>
-  <select id="fDmg" aria-label="Damage"><option value="">Any condition</option><option value="none">No visible damage</option><option value="dmg">Damaged</option><option value="bags">Airbags deployed</option><option value="whole">Sell-whole candidates</option></select>
-  <select id="fVin" aria-label="VIN"><option value="">Any VIN</option><option value="ok">VIN confirmed</option><option value="bad">VIN missing or partly read</option></select>
-  <select id="fSheet" aria-label="In sheet"><option value="">In sheet or not</option><option value="in">In the sheet</option><option value="out">Not in the sheet</option></select>
-  <select id="fPhoto" aria-label="Photos needed"><option value="">Any photos</option><option value="any">Needs photos</option><option value="around">Not shot all around</option><option value="VIN">Needs VIN photo</option><option value="Interior">Needs interior or airbags</option><option value="Engine">Needs engine bay</option><option value="Odometer">Needs odometer</option></select>
-  <select id="fBatch" aria-label="Photo batch"><option value="">All batches</option><option value="b1">Batch 1</option><option value="b2">Batch 2</option><option value="b3">Batch 3</option></select>
-  <select id="fSort" aria-label="Sort"><option value="id">Sort: default</option><option value="make">Sort: make</option><option value="new">Sort: newest</option><option value="old">Sort: oldest</option><option value="good">Sort: most good parts</option></select>
-  <button class="reset" id="reset">Clear filters</button>
-  <span class="count" id="count"></span></div>
-</div></div>
-<main class="wrap" id="grid"></main>
-<dialog id="dlg" aria-labelledby="dTitle"></dialog>
-<script src="data.js"></script>
-<script>
-let CARS = []; // filled by load(); app/live/live.js (the editable version) hooks in through window.LIVE
-const $ = id => document.getElementById(id);
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const GRADE = {"Good":"good","Minor damage":"warn","Major damage":"bad","Missing":"bad"};
-const FILL = {"Good":"#bfe0c4","Minor damage":"#f4d08a","Major damage":"#ec958c","Missing":"#7a2a22"};
-const STATUS = [["Likely good","s-good","good"],["Not tested","s-test","info"],["Suspect","s-sus","warn"],["Gone","s-gone","bad"],["Not seen","s-na","na"]];
-const img = (f, size) => window.LIVE ? LIVE.img(f, size) : `img/${size}/${encodeURIComponent(f)}.jpg`;
-const TYPE = {"front":"Front","rear":"Rear","left":"Left side","right":"Right side","left-front":"Left front","right-front":"Right front","left-rear":"Left rear","right-rear":"Right rear","wheel":"Wheel","interior":"Interior","vin":"VIN","jamb":"Door sticker","engine":"Engine bay","detail":"Detail","airbag":"Airbag","odometer":"Odometer","under":"Underside","other":"Other"};
+  <a class="skip-link" href="#catalogStage">Skip to catalog</a>
 
-// Tidy display names only: "Ram Ram pickup" -> "Ram pickup", the reader's "Not seen (...)" -> "model not confirmed".
-function model(c) {
-  const mk = c.decoded.make || "", m = c.decoded.model || "";
-  if (/^Not seen/.test(m)) return "(model not confirmed)";
-  return mk && mk !== "Mazda" && m.startsWith(mk + " ") ? m.slice(mk.length + 1) : m;
-}
-const ymm = c => [c.decoded.year || c.decoded.year_est, c.decoded.make, model(c)].filter(Boolean).join(" ");
-const specLine = c => c.spec.engine_code ? c.spec.engine_code + (c.spec.transmission_code ? " / " + c.spec.transmission_code : "") : (c.decoded.engine || "");
-const yr = c => +(String(c.decoded.year || c.decoded.year_est || "").match(/\d{4}/) || [0])[0]; // first year of a range, for sorting
-const damaged = c => c.damage.primary !== "None visible"; // empty = no body photo to judge from
-const whole = c => /^Candidate/.test(c.sell_whole || "");
-const goodN = c => c.parts.filter(p => p.status === "Likely good").length;
-const sheetBasis = b => (b || "").replace(/run-1 list|run-1 car|run 1/gi, "earlier list");
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#" id="brandHome" aria-label="Excel Auto Salvage Home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="8.25" stroke="currentColor" stroke-width="2"/>
+            <circle cx="12" cy="12" r="2.75" fill="#d97706"/>
+            <path d="M12 3.75v3.5M12 16.75v3.5M3.75 12h3.5M16.75 12h3.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong id="brandName">Excel Auto Salvage</strong>
+          <span id="brandLocation">Halifax, NS</span>
+        </span>
+      </a>
 
-function diagram(p, w) {
-  const z = (k, x, y, wd, h, r = 3) => `<rect data-panel="${esc(k)}" x="${x}" y="${y}" width="${wd}" height="${h}" rx="${r}" fill="${FILL[(p[k]||{}).grade] || "#e2e1dc"}" stroke="#fff" stroke-width="1.5"><title>${esc(k)}: ${esc((p[k]||{}).grade || "Not seen")}</title></rect>`;
-  return `<svg viewBox="0 0 100 200" width="${w}" role="img" aria-label="Damage by panel">
-    ${z("Front bumper",18,2,64,12,6)}${z("Left headlight",10,6,14,10)}${z("Right headlight",76,6,14,10)}
-    ${z("Hood",22,16,56,36)}${z("Left fender",6,18,15,36)}${z("Right fender",79,18,15,36)}
-    ${z("Left mirror",0,58,7,9)}${z("Right mirror",93,58,7,9)}
-    ${z("Windshield",24,54,52,14)}${z("Left front door",6,56,15,42)}${z("Right front door",79,56,15,42)}
-    ${z("Body overall",24,70,52,62)}${z("Left rear door",6,100,15,40)}${z("Right rear door",79,100,15,40)}
-    ${z("Other glass",24,134,52,12)}${z("Trunk / tailgate",22,148,56,30)}
-    ${z("Left taillight",8,170,14,10)}${z("Right taillight",78,170,14,10)}${z("Rear bumper",18,182,64,14,6)}
-  </svg>`;
-}
-const partBar = c => { const n = c.parts.length || 1; return STATUS.map(([s, cls]) => { const k = c.parts.filter(p => p.status === s).length; return k ? `<i class="${cls}" style="width:${k / n * 100}%" title="${s}: ${k}"></i>` : ""; }).join(""); };
-const hero = c => c.cover || (c.photos.find(p => p.type === "front") || c.photos.find(p => !["vin","jamb"].includes(p.type)) || c.photos[0] || {}).file;
-
-// What still has to be shot, from the photo types we hold and the panels nobody could see.
-function need(c) {
-  const has = t => c.photos.some(p => p.type === t), blind = k => (c.panels[k] || {}).grade === "Not seen";
-  const fresh = t => c.photos.some(p => p.added && p.type === t); // shot in the live app: taken, even if nobody has graded it yet
-  const twoDoor = /coupe|convertible|2-door|regular cab|cargo van/i.test([c.decoded.body, c.decoded.trim].join(" "));
-  const around = [], n = [];
-  if (!has("front") && !(has("left-front") && has("right-front"))) around.push("Front");
-  if (!has("rear") && !(has("left-rear") && has("right-rear"))) around.push("Back");
-  for (const [s, S] of [["left", "Left"], ["right", "Right"]]) {
-    const gaps = fresh(s) ? [] : ["fender", "front door", ...(twoDoor ? [] : ["rear door"])].filter(k => blind(`${S} ${k}`));
-    if (!has(s) && !(has(s + "-front") && has(s + "-rear")) || gaps.length === 3) around.push(`${S} side`);
-    else gaps.forEach(g => around.push(`${S} ${g}`));
-  }
-  if (c.vin.check_digit !== "pass" && !fresh("vin")) n.push("VIN");
-  if (c.interior.v !== "Photographed") n.push("Interior + airbags"); else if (c.airbags.v === "Not seen" && !fresh("airbag")) n.push("Dash + airbags");
-  if (c.engine_bay.v !== "Photographed") n.push("Engine bay");
-  if (!c.odometer_km && !has("odometer")) n.push("Odometer");
-  return {around, all: [...around, ...n]};
-}
-const shots = c => c.need.all.map(x => `<span class="chip${c.need.around.includes(x) ? " bad" : ""}">${esc(x)}</span>`).join("");
-
-function chips(c) {
-  const a = [];
-  a.push(!c.damage.primary ? `<span class="chip">Damage not seen yet</span>` : damaged(c) ? `<span class="chip bad">${esc(c.damage.primary)}${c.damage.secondary ? " + " + esc(c.damage.secondary) : ""}</span>` : `<span class="chip good">No visible damage</span>`);
-  if (c.airbags.v === "Deployed") a.push(`<span class="chip bad">Airbags deployed</span>`);
-  if (whole(c)) a.push(`<span class="chip good">Sell-whole candidate</span>`);
-  if (c.vin.check_digit !== "pass") a.push(`<span class="chip warn">${c.vin.check_digit === "partial" ? "VIN partly read" : c.vin.check_digit === "fail" ? "VIN check fails" : c.vin.v ? "VIN from sheet" : "No VIN photo"}</span>`);
-  if (c.need.around.length) a.push(`<span class="chip warn">Not all around</span>`);
-  return (window.LIVE ? LIVE.chips(c) : "") + a.join("");
-}
-
-function card(c) {
-  const h = hero(c);
-  return `<button class="card" data-id="${esc(c.id)}" aria-label="${esc(ymm(c))}">
-    <div class="ph">${h ? `<img loading="lazy" decoding="async" src="${img(h, "thumb")}" alt="">` : ""}${c.sheet_match.yard_id ? "" : '<span class="ns">Not in sheet</span>'}<span class="n">${c.photos.length} photo${c.photos.length === 1 ? "" : "s"}</span></div>
-    <div class="cb">
-      <div class="ymm">${esc(ymm(c))}</div>
-      <div class="sub">${esc([c.decoded.trim, specLine(c), c.decoded.drive].filter(Boolean).join(" · ")) || "&nbsp;"}</div>
-      <div class="vin">${c.vin.v ? esc(c.vin.v) : "VIN not read"}</div>
-      <div class="sub">${esc([c.colour, c.plate].filter(Boolean).join(" · "))}</div>
-      <div class="mini">${diagram(c.panels, 54)}</div>
-      <div class="chips">${chips(c)}</div>
-      ${fPhoto.value ? `<div class="shoot"><b>Shoot:</b>${shots(c)}</div>` : ""}
-      <div class="pbar">${partBar(c)}</div>
-      <div class="plegend">${goodN(c)} of ${c.parts.length} parts likely good</div>
-    </div></button>`;
-}
-
-let list = [], cur = null, pi = 0;
-
-function detail(c) {
-  const ph = c.photos;
-  const panelRows = Object.entries(c.panels).map(([k, v]) => `<tr><td>${esc(k)}</td><td><span class="st ${GRADE[v.grade] || "na"}">${esc(v.grade)}</span>${v.note ? ` <span class="pnote">· ${esc(v.note)}</span>` : ""} <span class="ref">${esc(v.photo || "")}</span></td></tr>`).join("")
-    + (c.extra_damage || []).map(x => `<tr><td>${esc(x.part)}</td><td><span class="st bad">${esc(x.grade)}</span> <span class="pnote">· ${esc(x.note)}</span></td></tr>`).join("");
-  const parts = STATUS.map(([s, cls, st]) => { const ps = c.parts.filter(p => p.status === s); return ps.length ? `<details class="parts"${s === "Likely good" ? " open" : ""}><summary><i class="${cls}"></i>${s} <em>${ps.length}</em></summary><table>${ps.map(p => `<tr><td>${esc(p.part)}</td><td class="pnote">${esc(p.why)}</td></tr>`).join("")}</table></details>` : ""; }).join("");
-  const kv = [["Year", c.decoded.year_why && `${c.decoded.year || c.decoded.year_est} · ${c.decoded.year_why}`], ["VIN", c.vin.v || "not read", "mono"], ["VIN check", c.vin.check_digit === "pass" ? "check digit passes" : c.vin.check_digit], ["VIN read from", c.vin.src], ["Door sticker", c.vin.jamb_match],
-    ["In the sheet", c.sheet_match.yard_id ? `Yes (${sheetBasis(c.sheet_match.basis)})` : "No"],
-    ["Engine", [c.decoded.engine, c.spec.engine_code && "code " + c.spec.engine_code].filter(Boolean).join(" · ")],
-    ["Transmission", [c.spec.transmission || c.decoded.transmission, c.spec.transmission_code && "code " + c.spec.transmission_code].filter(Boolean).join(" · ")],
-    ["Drive", c.decoded.drive], ["Body", c.decoded.body], ["Spec source", c.spec.src ? `${c.spec.src} (${c.spec.conf})` : c.decoded.src],
-    ["Engine bay", [c.engine_bay?.v, c.engine_bay?.note].filter(Boolean).join(" · ")],
-    ["Colour / paint", [c.colour, c.paint_code || "paint code not read"].filter(Boolean).join(" · ")], ["Plate", c.plate],
-    ["Runs?", c.run_status], ["Keys", c.keys], ["Odometer", [c.odometer_km && c.odometer_km.toLocaleString() + " km", c.odometer_note].filter(Boolean).join(" · ")],
-    ["Airbags", [c.airbags.v, c.airbags.note].filter(Boolean).join(" · ")], ["Interior", [c.interior.v, c.interior.note].filter(Boolean).join(" · ")],
-    ["Salvage status", c.salvage_status], ["Sell whole?", c.sell_whole]]
-    .filter(([, v]) => v).map(([k, v, cls]) => `<div><span>${esc(k)}</span><div class="${cls || ""}">${esc(v)}</div></div>`).join("")
-    + (c.gps ? `<div><span>Yard position</span><a href="https://maps.apple.com/?ll=${c.gps[0]},${c.gps[1]}&z=19" target="_blank" rel="noopener">Open in Maps</a></div>` : "");
-  const i = list.indexOf(c);
-  return `<div class="dh">
-      <button class="ib" id="pCar" aria-label="Previous car" ${i <= 0 ? "disabled" : ""}>&larr;</button>
-      <h2 id="dTitle">${esc(ymm(c))} <small>${esc(c.decoded.trim || "")}</small></h2>
-      <button class="ib" id="nCar" aria-label="Next car" ${i < 0 || i >= list.length - 1 ? "disabled" : ""}>&rarr;</button>
-      <button class="ib" id="dClose">Close</button></div>
-    <div class="db">
-      ${ph.length ? `<div class="viewer"><img class="big" id="big" alt=""><button class="nav prev" id="pPh" aria-label="Previous photo">&lsaquo;</button><button class="nav next" id="nPh" aria-label="Next photo">&rsaquo;</button><span class="cap" id="cap"></span><a class="open" id="openFull" target="_blank" rel="noopener">Full size</a></div>
-      <div class="thumbs" id="thumbs">${ph.map((p, k) => `<button data-k="${k}" aria-label="${esc(TYPE[p.type] || p.type)}"><img loading="lazy" src="${img(p.file, "thumb")}" alt=""></button>`).join("")}</div>` : ""}
-      <div class="summary">${chips(c)}</div>
-      ${c.need.all.length ? `<div class="box"><h3>Photos still to take</h3><div class="summary">${shots(c)}</div></div>` : ""}
-      ${c.damage.note ? `<div class="box"><h3>Condition</h3><p class="note">${esc(c.damage.note)}</p></div>` : ""}
-      <div class="box"><h3>Vehicle</h3><div class="kv">${kv}</div></div>
-      <div class="cols">
-        <div class="box" style="text-align:center"><h3>Damage map</h3>${diagram(c.panels, 150)}<div class="legend"><span class="chip good">Good</span><span class="chip warn">Minor</span><span class="chip bad">Major</span><span class="chip">Not seen</span></div></div>
-        <div class="box"><h3>Panels</h3><table>${panelRows}</table></div>
+      <div class="header-right">
+        <div class="inventory-pill" id="liveInventoryPill" aria-live="polite">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span>Loading live inventory…</span>
+        </div>
+        <a class="staff-link" href="./live/">Staff Login <span aria-hidden="true">→</span></a>
       </div>
-      <div class="box"><h3>Preliminary parts list</h3>${parts}</div>
-      ${c.ask.length ? `<div class="box"><h3>Still to check in the yard</h3><ul class="ask">${c.ask.map(a => `<li>${esc(a)}</li>`).join("")}</ul></div>` : ""}
-    </div>`;
-}
+    </div>
+  </header>
 
-function showPhoto(k) {
-  const ph = cur.photos; if (!ph.length) return;
-  pi = (k + ph.length) % ph.length;
-  const p = ph[pi];
-  $("big").src = img(p.file, "full");
-  $("cap").textContent = `${TYPE[p.type] || p.type} · ${p.file} · ${pi + 1}/${ph.length}`;
-  $("openFull").href = img(p.file, "full");
-  document.querySelectorAll("#thumbs button").forEach((b, j) => b.classList.toggle("on", j === pi));
-  const t = document.querySelector(`#thumbs button[data-k="${pi}"]`); t && t.scrollIntoView({block: "nearest", inline: "nearest"});
-}
+  <section class="hero-band" aria-label="Parts and vehicle search">
+    <div class="wrap hero-inner">
+      <div class="hero-copy">
+        <h1>Used OEM Auto Parts &amp; Donor Vehicles</h1>
+        <p class="hero-sub" id="heroHours">Mon–Fri · Halifax Pickup &amp; Maritime Shipping</p>
+      </div>
 
-function open(c, push = true, k = 0) {
-  cur = c; const dlg = $("dlg");
-  dlg.innerHTML = window.LIVE ? LIVE.detail(c) : detail(c);
-  if (!dlg.open) dlg.showModal();
-  dlg.querySelector(".db").scrollTop = 0;
-  showPhoto(k);
-  if (push) history.replaceState(null, "", "#" + encodeURIComponent(c.id));
-  $("dClose").onclick = () => dlg.close();
-  const i = list.indexOf(c);
-  $("pCar").onclick = () => list[i - 1] && open(list[i - 1]);
-  $("nCar").onclick = () => list[i + 1] && open(list[i + 1]);
-  if (c.photos.length) {
-    $("pPh").onclick = () => showPhoto(pi - 1); $("nPh").onclick = () => showPhoto(pi + 1);
-    $("thumbs").onclick = e => { const b = e.target.closest("button"); b && showPhoto(+b.dataset.k); };
-  }
-  window.LIVE && LIVE.bind(c);
-}
+      <div class="hero-search-wrap">
+        <label class="sr-only" for="globalSearch">Search by part, vehicle, engine, OEM number, or interchange</label>
+        <div class="search-box">
+          <svg class="search-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/>
+            <path d="m21 21-4.35-4.35"/>
+          </svg>
+          <input
+            type="search"
+            id="globalSearch"
+            placeholder="Search by part, vehicle, engine, OEM #, or interchange (e.g. headlight, 2018 Civic, alternator, 2AZ-FE)..."
+            autocomplete="off"
+            spellcheck="false"
+          >
+          <button type="button" class="search-clear" id="clearGlobalSearch" aria-label="Clear search" hidden>&times;</button>
+          <kbd class="search-kbd" aria-hidden="true">/</kbd>
+        </div>
 
-const F = ["q", "fMake", "fDmg", "fVin", "fSheet", "fPhoto", "fBatch", ...(window.LIVE ? LIVE.setup() : [])];
-const base = id => id === "fSheet" && window.LIVE ? "in" : ""; // the live page works on the cars in the sheet unless told otherwise
-function render() {
-  const q = $("q").value.trim().toLowerCase(), mk = fMake.value, d = fDmg.value, s = fSheet.value, vf = fVin.value, b = fBatch.value, ph = fPhoto.value;
-  list = CARS.filter(c => (!window.LIVE || LIVE.match(c)) && (!mk || c.decoded.make === mk) && (!b || c.batch === b)
-    && (!d || (d === "none" && !damaged(c)) || (d === "dmg" && c.damage.primary && damaged(c)) || (d === "bags" && c.airbags.v === "Deployed") || (d === "whole" && whole(c)))
-    && (!s || (s === "in") === !!c.sheet_match.yard_id) && (!vf || (vf === "ok") === (c.vin.check_digit === "pass"))
-    && (!ph || (ph === "any" ? c.need.all.length : ph === "around" ? c.need.around.length : c.need.all.some(x => x.startsWith(ph) || (ph === "Interior" && x.startsWith("Dash")))))
-    && (!q || [c.vin.v, ymm(c), c.decoded.model, c.decoded.trim, c.plate, c.colour, c.spec.engine_code, c.spec.transmission_code, c.yard_spot].join(" ").toLowerCase().includes(q)));
-  const so = fSort.value, key = c => c.id.replace(/\d+/, n => n.padStart(4, "0"));
-  list.sort(so === "make" ? (a, b) => ymm(a).replace(/^\d{4}(–\d{4}| or newer)? /, "").localeCompare(ymm(b).replace(/^\d{4}(–\d{4}| or newer)? /, ""))
-    : so === "new" ? (a, b) => yr(b) - yr(a) : so === "old" ? (a, b) => (yr(a) || 9999) - (yr(b) || 9999)
-    : so === "good" ? (a, b) => goodN(b) - goodN(a) : (a, b) => (ph ? !!b.need.around.length - !!a.need.around.length : 0) || key(a).localeCompare(key(b))); // photo lists: missing sides first
-  grid.innerHTML = list.length && window.LIVE?.table() || (list.length ? list.map(card).join("") : `<div class="empty">No cars match these filters.${window.LIVE && s === "in" ? " Only cars in the sheet are showing: pick “In sheet or not” to look through all of them." : ""}</div>`);
-  window.LIVE && LIVE.after();
-  $("count").textContent = `${list.length} of ${CARS.length} cars`;
-  const any = F.some(id => $(id).value !== base(id));
-  $("reset").classList.toggle("show", any);
-  F.slice(1).forEach(id => $(id).classList.toggle("set", !!$(id).value));
-  document.querySelectorAll(".stat").forEach(el => { const w = new URLSearchParams(el.dataset.f); el.classList.toggle("on", !!el.dataset.f && F.slice(1).every(id => $(id).value === (w.get(id) ?? base(id)))); });
-}
+        <div class="quick-terms" id="quickTerms" aria-label="Popular searches">
+          <span class="quick-label">Popular:</span>
+          <button type="button" class="quick-chip" data-term="Headlamp">Headlamp</button>
+          <button type="button" class="quick-chip" data-term="Alternator">Alternator</button>
+          <button type="button" class="quick-chip" data-term="Engine">Engine</button>
+          <button type="button" class="quick-chip" data-term="Bumper">Bumper</button>
+          <button type="button" class="quick-chip" data-term="Door">Door</button>
+          <button type="button" class="quick-chip" data-term="Tail Lamp">Tail Lamp</button>
+        </div>
+      </div>
+    </div>
+  </section>
 
-function load(cars) {
-  CARS = cars; CARS.forEach(c => c.need = need(c));
-  const keep = fMake.value;
-  const makes = [...new Set(CARS.map(c => c.decoded.make).filter(Boolean))].sort();
-  fMake.innerHTML = `<option value="">All makes</option>` + makes.map(m => `<option>${esc(m)} (${CARS.filter(c => c.decoded.make === m).length})</option>`).join("");
-  [...fMake.options].forEach((o, i) => i && (o.value = makes[i - 1]));
-  $("stats").innerHTML = (window.LIVE ? LIVE.stats() : [
-    [CARS.length, "cars catalogued", ""], [CARS.filter(c => c.sheet_match.yard_id).length, "in the sheet", "fSheet=in"],
-    [CARS.filter(c => !c.sheet_match.yard_id).length, "not in the sheet", "fSheet=out"], [CARS.filter(c => !damaged(c)).length, "no visible damage", "fDmg=none"],
-    [CARS.filter(whole).length, "sell-whole candidates", "fDmg=whole"], [CARS.filter(c => c.airbags.v === "Deployed").length, "airbags deployed", "fDmg=bags"],
-    [CARS.filter(c => c.vin.check_digit !== "pass").length, "VINs still to read", "fVin=bad"],
-    [CARS.filter(c => c.sheet_match.yard_id && c.need.all.length).length, "sheet cars needing photos", "fSheet=in&fPhoto=any"], [CARS.filter(c => c.need.around.length).length, "not shot all around", "fPhoto=around"]])
-    .map(([n, l, f]) => `<button class="stat" data-f="${f}"><b>${n}</b><span>${l}</span></button>`).join("");
-  fMake.value = keep;
-  render();
-}
-$("stats").onclick = e => { const el = e.target.closest(".stat"); if (!el) return;
-  F.forEach(id => $(id).value = base(id)); new URLSearchParams(el.dataset.f).forEach((v, id) => $(id).value = v); render(); };
-[...F, "fSort"].forEach(id => $(id).addEventListener("input", render));
-$("reset").onclick = () => { F.forEach(id => $(id).value = base(id)); render(); };
-grid.addEventListener("click", e => { const el = e.target.closest(".card"); el && open(CARS.find(c => c.id === el.dataset.id)); });
-$("dlg").addEventListener("click", e => { if (e.target.id === "dlg") $("dlg").close(); });
-$("dlg").addEventListener("close", () => history.replaceState(null, "", location.pathname + location.search));
-document.addEventListener("keydown", e => {
-  if (!$("dlg").open || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
-  if (e.key === "ArrowRight") showPhoto(pi + 1); else if (e.key === "ArrowLeft") showPhoto(pi - 1);
-  else if (e.key === "j") $("nCar").click(); else if (e.key === "k") $("pCar").click();
-});
-function openHash() { const h = decodeURIComponent(location.hash.slice(1)), c = h && CARS.find(c => c.id === h); c && open(c, false); }
-if (window.LIVE) { fSheet.value = base("fSheet"); LIVE.start(); } else { load(window.CARS || []); openHash(); }
-</script>
+  <div class="workspace-bar" id="workspaceBar">
+    <div class="wrap workspace-inner">
+      <div class="mode-row">
+        <div class="mode-tabs" role="tablist" aria-label="Catalog view">
+          <button type="button" role="tab" class="mode-tab active" id="tabVehicles" data-mode="vehicles" aria-selected="true" aria-controls="catalogStage">
+            <span>Donor Vehicles</span>
+            <span class="tab-count" id="tabVehiclesCount">—</span>
+          </button>
+          <button type="button" role="tab" class="mode-tab" id="tabParts" data-mode="parts" aria-selected="false" aria-controls="catalogStage">
+            <span>Browse All Parts</span>
+            <span class="tab-count" id="tabPartsCount">—</span>
+          </button>
+        </div>
+
+        <div class="results-meta">
+          <span class="results-count" id="resultsCount" aria-live="polite">Loading…</span>
+          <button type="button" class="reset-btn" id="resetFiltersBtn" hidden>Reset filters</button>
+        </div>
+      </div>
+
+      <!-- Donor Vehicles Filter Row -->
+      <div class="filter-row" id="vehicleFiltersRow">
+        <div class="stat-pills" role="group" aria-label="Quick vehicle filters">
+          <button type="button" class="stat-pill active" data-vstat="all">
+            All Vehicles <strong id="statAllCount">—</strong>
+          </button>
+          <button type="button" class="stat-pill" data-vstat="pulled">
+            Parts Pulled &amp; Ready <strong id="statPulledCount">—</strong>
+          </button>
+          <button type="button" class="stat-pill" data-vstat="recent">
+            Recent Models 2018+ <strong id="statRecentCount">—</strong>
+          </button>
+        </div>
+
+        <div class="select-group">
+          <label class="sr-only" for="vehicleMakeFilter">Filter by make</label>
+          <select id="vehicleMakeFilter" class="ctrl-select">
+            <option value="">All Makes</option>
+          </select>
+
+          <label class="sr-only" for="vehicleSort">Sort vehicles</label>
+          <select id="vehicleSort" class="ctrl-select">
+            <option value="newest">Sort: Newest Year</option>
+            <option value="parts">Sort: Most Parts Available</option>
+            <option value="pulled">Sort: Pulled Parts Ready</option>
+            <option value="make">Sort: Make A–Z</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Browse All Parts Filter Row -->
+      <div class="filter-row parts-filter-row" id="partsFiltersRow" hidden>
+        <div class="cat-pills" id="partCategoryPills" role="group" aria-label="Filter by part category">
+          <!-- Populated dynamically -->
+        </div>
+
+        <div class="select-group">
+          <label class="sr-only" for="partAvailFilter">Filter by availability</label>
+          <select id="partAvailFilter" class="ctrl-select">
+            <option value="">All Available</option>
+            <option value="In Stock (Pulled)">In Stock (Pulled)</option>
+            <option value="On Vehicle (Pull to Order)">On Vehicle (Pull to Order)</option>
+          </select>
+
+          <label class="sr-only" for="partMakeFilter">Filter by vehicle make</label>
+          <select id="partMakeFilter" class="ctrl-select">
+            <option value="">All Makes</option>
+          </select>
+
+          <label class="sr-only" for="partSort">Sort parts</label>
+          <select id="partSort" class="ctrl-select">
+            <option value="pulled">Sort: Pulled First</option>
+            <option value="name">Sort: Part Name A–Z</option>
+            <option value="newest">Sort: Newest Donor Year</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <main class="wrap catalog-main" id="catalogStage" tabindex="-1">
+    <!-- Loading skeleton / Cards / Parts list / Error state rendered here -->
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <strong id="footerBusiness">Excel Auto Salvage</strong>
+        <span id="footerLocation">Halifax, Nova Scotia</span>
+        <span class="footer-sep" aria-hidden="true">·</span>
+        <span id="footerHours">Mon–Fri · Halifax Pickup &amp; Maritime Shipping</span>
+      </div>
+      <div class="footer-actions">
+        <button type="button" class="footer-cta" id="footerGeneralInquiry">Can't find a part? Send an inquiry</button>
+        <a class="footer-staff" href="./live/">Staff Login →</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Vehicle Detail Modal -->
+  <div class="modal-backdrop" id="vehicleModalBackdrop" hidden aria-hidden="true">
+    <div class="modal-sheet vehicle-modal" id="vehicleModal" role="dialog" aria-modal="true" aria-labelledby="vmTitle">
+      <div class="modal-header">
+        <div class="vm-head-main">
+          <h2 id="vmTitle">Donor Vehicle</h2>
+          <div class="vm-head-badges" id="vmHeadBadges"></div>
+        </div>
+        <div class="modal-header-actions">
+          <button type="button" class="btn-primary btn-sm" id="vmInquireBtn">Inquire About Parts</button>
+          <button type="button" class="icon-btn" id="vmCloseBtn" aria-label="Close vehicle details">&times;</button>
+        </div>
+      </div>
+
+      <div class="modal-body vm-body" id="vmBody">
+        <section class="vm-gallery-section" id="vmGallerySection" aria-label="Vehicle photos">
+          <div class="gallery-stage">
+            <img id="vmMainPhoto" class="gallery-main-img" src="" alt="" decoding="async">
+            <div class="gallery-placeholder" id="vmNoPhoto" hidden>
+              <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="2"/>
+                <circle cx="8.5" cy="10.5" r="1.5"/>
+                <path d="m21 15-5-5L5 19"/>
+              </svg>
+              <span>No photos available for this vehicle</span>
+            </div>
+            <button type="button" class="gallery-nav prev" id="vmPrevPhoto" aria-label="Previous photo">&#8249;</button>
+            <button type="button" class="gallery-nav next" id="vmNextPhoto" aria-label="Next photo">&#8250;</button>
+            <div class="gallery-caption" id="vmPhotoCaption"></div>
+            <a class="gallery-full-link" id="vmOpenFull" href="#" target="_blank" rel="noopener noreferrer">Open Full Size ↗</a>
+          </div>
+          <div class="gallery-thumbs" id="vmThumbs" role="list" aria-label="Photo thumbnails"></div>
+        </section>
+
+        <section class="vm-specs-section" id="vmSpecsSection" aria-label="Vehicle specifications">
+          <h3 class="section-heading">Vehicle Details</h3>
+          <dl class="specs-grid" id="vmSpecsGrid"></dl>
+        </section>
+
+        <section class="vm-parts-section" aria-label="Available parts on this vehicle">
+          <div class="vm-parts-header">
+            <div>
+              <h3 class="section-heading" id="vmPartsHeading">Available Parts on This Vehicle</h3>
+              <p class="section-sub" id="vmPartsSub"></p>
+            </div>
+            <div class="vm-parts-search-wrap">
+              <label class="sr-only" for="vmPartSearch">Filter parts on this vehicle</label>
+              <input type="search" id="vmPartSearch" class="vm-part-search" placeholder="Filter parts on this vehicle..." autocomplete="off">
+            </div>
+          </div>
+
+          <div class="cat-pills vm-cat-pills" id="vmCatPills" role="group" aria-label="Filter vehicle parts by category"></div>
+          <div class="vm-parts-list" id="vmPartsList"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Request Quote / Inquiry Modal -->
+  <div class="modal-backdrop quote-backdrop" id="quoteModalBackdrop" hidden aria-hidden="true">
+    <div class="modal-sheet quote-modal" id="quoteModal" role="dialog" aria-modal="true" aria-labelledby="qmTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="qmTitle">Request a Parts Quote</h2>
+          <p class="qm-subtitle">Fast availability &amp; pricing confirmation from Halifax</p>
+        </div>
+        <button type="button" class="icon-btn" id="qmCloseBtn" aria-label="Close quote modal">&times;</button>
+      </div>
+
+      <div class="modal-body qm-body">
+        <div class="qm-summary" id="qmSummary"></div>
+
+        <div class="qm-fields">
+          <div class="field-group">
+            <label for="qmBuyerVehicle">Your Vehicle (Year / Make / Model or VIN) <span class="opt-tag">Optional</span></label>
+            <input type="text" id="qmBuyerVehicle" placeholder="e.g. 2017 Honda Civic Touring or 17-digit VIN to confirm fitment" autocomplete="off">
+          </div>
+          <div class="field-group">
+            <label for="qmBuyerNote">Note or Delivery Preference <span class="opt-tag">Optional</span></label>
+            <input type="text" id="qmBuyerNote" placeholder="e.g. Local Halifax pickup, or shipping to Moncton / Sydney" autocomplete="off">
+          </div>
+        </div>
+
+        <div class="qm-preview-wrap">
+          <div class="qm-preview-head">
+            <label for="qmMessagePreview">Ready-to-Send Inquiry Message</label>
+            <span class="qm-ref-pill" id="qmRefBadge" hidden></span>
+          </div>
+          <textarea id="qmMessagePreview" class="qm-message-box" rows="7" readonly></textarea>
+        </div>
+
+        <div class="qm-actions">
+          <button type="button" class="btn-primary btn-copy" id="qmCopyBtn">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="9" y="9" width="13" height="13" rx="2"/>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+            </svg>
+            <span>Copy Inquiry Message</span>
+          </button>
+          <div class="qm-direct-links" id="qmDirectLinks" hidden></div>
+        </div>
+
+        <p class="qm-hint">Copy and paste this message into Facebook Messenger, Kijiji, SMS, or email — we'll reply with current availability, condition details, and pricing.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="supabase.js"></script>
+  <script src="config.js"></script>
+  <script src="buyer.js"></script>
 </body>
 </html>

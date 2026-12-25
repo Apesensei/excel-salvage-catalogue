@@ -58,8 +58,27 @@ const FIELDS = [
 ];
 const cleanVin = v => v.toUpperCase().replace(/[\s-]/g, "");
 const F_AT = Object.fromEntries(FIELDS.map((f, i) => [f[0], "f" + i]));
+const PANEL_TO_PART_KEYS = {
+  "Hood": ["hood"],
+  "Front bumper": ["front_bumper"],
+  "Rear bumper": ["rear_bumper"],
+  "Left fender": ["fender_lh"],
+  "Right fender": ["fender_rh"],
+  "Left front door": ["door_fl"],
+  "Right front door": ["door_fr"],
+  "Left rear door": ["door_rl"],
+  "Right rear door": ["door_rr"],
+  "Trunk / tailgate": ["lid_gate"],
+  "Left headlight": ["headlight_lh"],
+  "Right headlight": ["headlight_rh"],
+  "Left taillight": ["taillight_lh"],
+  "Right taillight": ["taillight_rh"],
+  "Left mirror": ["mirror_lh"],
+  "Right mirror": ["mirror_rh"],
+  "Windshield": ["windshield"],
+  "Rims": ["wheels_set"],
+};
 const GROUPS = {"Vehicle": ["Year", "Make", "Model", "Trim", "Body", "Colour", "Plate", "VIN", "Paint code"], "Engine and running gear": ["Engine", "Engine code", "Transmission", "Transmission code", "Drive", "Odometer (km)", "Runs?", "Keys"], "In the yard": ["Yard spot", "Arrived on"]};
-const MONEY = [["Paid / Acquisition", "paid"], ["Asking price", "asking"], ["Sold for", "sold_for"], ["Sold on", "sold_on", "date"], ["Private notes", "private_notes", "area"]];
 const dollars = n => "$" + Number(n).toLocaleString("en-CA", {minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2});
 
 window.LIVE = (() => {
@@ -67,56 +86,53 @@ window.LIVE = (() => {
   const sb = supabase.createClient(SB.url, SB.key), store = p => `${SB.url}/storage/v1/object/public/photos/${p.split("/").map(encodeURIComponent).join("/")}`;
   const file = new Map(), queue = [];
   let busy = 0, done = 0, odd = [], saving = 0, dirty = false, loadedAt = 0, shootType = "front", tab = "Summary";
-  let money = null; // Map of car id -> prices; null for visitors, or until setup6_phase1_yard_os.sql has been run
+  let allCarIds = []; // tracks all car IDs including soft-deleted rows to prevent nextId() collisions
   let picked = null, view = ["cards", "table", "kanban"].includes(localStorage.view) ? localStorage.view : "cards", sortBy = null;
   const L = {partsFor, vinCheck, editor: false};
   const must = ({data, error}) => { if (error) throw error; return data; };
   const opts = (list, v, any) => (v && !list.includes(v) ? [v, ...list] : list).map(o => `<option value="${esc(o)}"${o === (v ?? "") ? " selected" : ""}>${esc(o || any || "Not set")}</option>`).join("");
 
-  // ---- data
-  const vaMap = new Map(); // V1.0 isolated visual photo audit overlay (V0 public.cars untouched!)
-  function toCar(row) {
-    const order = new Map((row.data.order || []).map((n, i) => [n, i])), rank = p => order.get(p.name) ?? 1e6;
-    const photos = row.photos.filter(p => !p.removed_at).sort((a, b) => rank(a) - rank(b) || a.seq - b.seq).map(p => { file.set(p.name, p); return {file: p.name, type: p.type, added: p.added}; });
-    const baseData = structuredClone(row.data);
-    const vaPatch = vaMap.get(row.id);
-    if (vaPatch) {
-      if (vaPatch.panels) baseData.panels = { ...(baseData.panels || {}), ...vaPatch.panels };
-      if (vaPatch.airbags) baseData.airbags = vaPatch.airbags;
-      if (vaPatch.interior) baseData.interior = vaPatch.interior;
-      if (vaPatch.engine_bay) baseData.engine_bay = vaPatch.engine_bay;
-      if (vaPatch.damage) baseData.damage = vaPatch.damage;
-      if (vaPatch.visual_audit_v2) baseData.visual_audit_v2 = vaPatch.visual_audit_v2;
-      if (vaPatch.odometer_km && !baseData.odometer_km) baseData.odometer_km = vaPatch.odometer_km;
-      if (vaPatch.odometer_note && !baseData.odometer_note) baseData.odometer_note = vaPatch.odometer_note;
+  async function fetchAll(table, select = "*", orderCol = "id") {
+    const all = [], pageSize = 1000;
+    for (let from = 0; from < 50000; from += pageSize) {
+      const batch = must(await sb.from(table).select(select).order(orderCol, {ascending: true}).range(from, from + pageSize - 1)) || [];
+      all.push(...batch);
+      if (batch.length < pageSize) break;
     }
-    const c = {...baseData, id: row.id, row, photos, gone: row.photos.filter(p => p.removed_at)}, has = t => photos.some(p => p.added && p.type === t);
+    return all;
+  }
+
+  // ---- data
+  function toCar(row) {
+    const rowPhotos = Array.isArray(row.photos) ? row.photos : [];
+    const order = new Map((row.data.order || []).map((n, i) => [n, i])), rank = p => order.get(p.name) ?? 1e6;
+    const photos = rowPhotos.filter(p => !p.removed_at).sort((a, b) => rank(a) - rank(b) || a.seq - b.seq).map(p => { file.set(p.name, p); return {file: p.name, type: p.type, added: p.added}; });
+    const baseData = structuredClone(row.data);
+    const c = {...baseData, id: row.id, stage: row.stage, row: {...row, photos: rowPhotos}, photos, gone: rowPhotos.filter(p => p.removed_at)}, has = t => photos.some(p => p.added && p.type === t);
     c.gone.forEach(p => file.set(p.name, p));
     if (order.size && photos[0]) c.cover = photos[0].file; // once the photos have been put in order, the first one is the cover
     if (has("interior") && c.interior.v === "Not photographed") c.interior = {v: "Photographed"};
     if (has("engine") && c.engine_bay.v === "Not photographed") c.engine_bay = {v: "Photographed"};
-    c.parts = partsFor(c);
+    c.parts = [];
     return c;
   }
   async function refresh() {
-    const rows = must(await sb.from("cars").select("*,photos(*)").order("id").limit(1000)); // shortcut: 1,000 cars is Supabase's per-request cap, page the query before then
-    vaMap.clear();
-    if (L.editor) {
-      const [m, vaRes] = await Promise.all([
-        sb.from("car_money").select("*").limit(1000),
-        sb.from("car_visual_audit_v1").select("car_id,patch").limit(1000),
-      ]);
-      money = m.error ? null : new Map(m.data.map(r => [r.car_id, r]));
-      if (!vaRes.error && vaRes.data) {
-        for (const r of vaRes.data) if (r.car_id && r.patch) vaMap.set(r.car_id, r.patch);
-      }
-      if (window.VAL) await VAL.refresh();
-      if (window.LC) await LC.refresh();
+    if (!L.editor) return;
+    const [carRows, photoRows] = await Promise.all([
+      fetchAll("cars", "*", "id"),
+      fetchAll("photos", "*", "name"),
+    ]);
+    const photosByCar = new Map();
+    for (const p of photoRows) {
+      if (!photosByCar.has(p.car_id)) photosByCar.set(p.car_id, []);
+      photosByCar.get(p.car_id).push(p);
     }
+    const rows = carRows.map(r => ({...r, photos: photosByCar.get(r.id) || []}));
+    allCarIds = rows.map(r => r.id);
+    if (window.VAL) await VAL.refresh();
+    if (window.LC) await LC.refresh();
     loadedAt = Date.now();
     load(rows.filter(r => !r.removed_at).map(toCar));
-    const moved = rows.filter(r => r.data.moved != null); // the old catalogue had 189 cars; data.moved = how many photos each had
-    $("lMove").hidden = !L.editor || moved.length >= 189 && moved.every(r => r.photos.filter(p => !p.added).length >= r.data.moved);
   }
   const typing = () => $("dlg").querySelector(".fv.on, #lTask:focus, input:focus, textarea:focus, .lc-inline-td") || document.querySelector("dialog[open]:not(#dlg)");
   function put(c) { // one car changed: swap it in. The open car is redrawn in place, unless someone is typing in it.
@@ -145,26 +161,6 @@ window.LIVE = (() => {
     } finally { saving--; }
   }
   const saveData = (id, f, quiet) => save(id, row => { const data = structuredClone(row.data); f(data); return {data}; }, quiet);
-  async function saveMoney(id, col, v, fromLc = false) {
-    if (!money) return;
-    saving++;
-    try {
-      money.set(id, must(await sb.from("car_money").upsert({car_id: id, [col]: v}, {onConflict: "car_id"}).select("*").single()));
-      if (col === "paid" && !fromLc && window.LC?.ready) {
-        const car = CARS.find(c => c.id === id);
-        if (car?.sheet_match?.yard_id) {
-          const acq = Math.max(0, Number(v) || 0);
-          try {
-            const {error: lcErr} = await sb.from("vehicle_lifecycle_v1").upsert({car_id: id, acquisition_cost_cad: acq, updated_at: new Date().toISOString()}, {onConflict: "car_id"});
-            if (lcErr) toast(why(lcErr));
-            else await window.LC.refresh();
-          } catch (e) { toast(why(e)); }
-        }
-      }
-      const car = CARS.find(c => c.id === id);
-      if (car) put(car);
-    } finally { saving--; }
-  }
   const why = e => /fetch|network|load failed/i.test(e.message) ? "No connection, so that wasn't saved. Try again when you have signal." : /JWT|permission|security/i.test(e.message) ? "You're signed out, or this login can't edit. Sign in again." : e.message;
   const quick = (id, patch, msg) => save(id, () => patch).then(() => toast(msg || "Saved"), e => { toast(why(e)); cur && $("dlg").open && !$("lForm") && redraw(cur); });
 
@@ -228,25 +224,123 @@ window.LIVE = (() => {
   const setOrder = (id, names, msg) => saveData(id, d => d.order = names).then(() => toast(msg), e => { toast(why(e)); cur && redraw(cur); });
   addEventListener("beforeunload", e => { if (queue.length || saving || dirty || $("dlg").querySelector(".fv.on, #lTask:focus")) e.preventDefault(); });
 
+  // ---- panel/airbag -> car_verified_parts (+ unpulled on_car inventory) auto-sync
+  function mapPanelGradeToPartSync(grade, vp) {
+    if (grade === "Major damage" || grade === "Missing") {
+      return { verified_status: "Gone", pricing_mode: "gone_zero" };
+    }
+    if (grade === "Minor damage") {
+      return { verified_status: "Suspect", pricing_mode: "range_recommended" };
+    }
+    if (grade === "Good") {
+      return { verified_status: "Likely good", pricing_mode: Number(vp.assigned_cad) > 0 ? "fixed_verified" : "range_recommended" };
+    }
+    return { verified_status: "Not seen", pricing_mode: "not_seen_verify" };
+  }
+
+  async function syncVerifiedParts(carId, label, specs) {
+    const vps = window.VAL?.getVerifiedParts?.(carId) || [];
+    if (!vps.length || !specs.length) return "";
+    const vpByKey = new Map(vps.map(vp => [vp.part_key, vp]));
+    const nowIso = new Date().toISOString();
+    let synced = 0, skipped = 0;
+
+    for (const sp of specs) {
+      const vp = vpByKey.get(sp.part_key);
+      if (!vp) continue;
+      const inv = window.LC?.getPartInventory?.(carId, vp.part_key);
+      const invStatus = inv ? (window.LC?.normalizePartStatus?.(inv.part_status) || inv.part_status) : null;
+      if (invStatus && ["in_stock", "listed", "sold"].includes(invStatus)) {
+        skipped++;
+        continue;
+      }
+      const mapped = typeof sp.map === "function" ? sp.map(vp) : { verified_status: sp.verified_status, pricing_mode: sp.pricing_mode };
+      let appliedMode = mapped.pricing_mode;
+      let { error } = await sb.from("car_verified_parts")
+        .update({ verified_status: mapped.verified_status, pricing_mode: mapped.pricing_mode, updated_at: nowIso })
+        .eq("id", vp.id);
+      if (error && (error.code === "23514" || /mode_chk/i.test(String(error.message || "")))) {
+        appliedMode = vp.pricing_mode;
+        ({ error } = await sb.from("car_verified_parts")
+          .update({ verified_status: mapped.verified_status, updated_at: nowIso })
+          .eq("id", vp.id));
+      }
+      if (error) throw error;
+
+      window.VAL?.updateVerifiedPartCache?.(carId, vp.part_key, {
+        verified_status: mapped.verified_status,
+        pricing_mode: appliedMode,
+        updated_at: nowIso,
+      });
+
+      if (inv && invStatus === "on_car") {
+        const { error: ppiErr } = await sb.from("pulled_parts_inventory")
+          .update({ verified_status: mapped.verified_status, pricing_mode: mapped.pricing_mode, updated_at: nowIso })
+          .eq("car_id", carId)
+          .eq("part_key", vp.part_key)
+          .eq("part_status", "on_car");
+        if (!ppiErr) {
+          window.LC?.updatePartCache?.(carId, vp.part_key, {
+            verified_status: mapped.verified_status,
+            pricing_mode: mapped.pricing_mode,
+            updated_at: nowIso,
+          });
+        }
+      }
+      synced++;
+    }
+
+    if (synced > 0) {
+      return `Saved ${label} · synced ${synced} unpulled part${synced === 1 ? "" : "s"}${skipped ? ` (${skipped} pulled/sold skipped)` : ""}`;
+    }
+    if (skipped > 0) {
+      return `Saved ${label} (${skipped} pulled/sold part${skipped === 1 ? "" : "s"} unchanged)`;
+    }
+    return `Saved ${label}`;
+  }
+
   // ---- one editable box per detail. K says how each one is read and saved.
   const K = {};
-  FIELDS.forEach(([label, get, set, kind], i) => K["f" + i] = {label, get, kind, save: (id, v) => saveData(id, d => set(d, v))});
+  FIELDS.forEach(([label, get, set, kind], i) => {
+    K["f" + i] = {
+      label, get, kind,
+      save: async (id, v) => {
+        if (label === "Airbags" && v === "Deployed") {
+          const c = await saveData(id, d => set(d, v), true);
+          const msg = await syncVerifiedParts(id, "Airbags", [
+            { part_key: "airbag_driver", verified_status: "Gone", pricing_mode: "gone_zero" },
+            { part_key: "airbag_pass", verified_status: "Gone", pricing_mode: "gone_zero" },
+            { part_key: "airbag_curtain", verified_status: "Gone", pricing_mode: "gone_zero" },
+            { part_key: "srs_module", verified_status: "Suspect", pricing_mode: "range_recommended" },
+            { part_key: "seatbelts_front", verified_status: "Suspect", pricing_mode: "range_recommended" },
+          ]);
+          put(c);
+          return msg;
+        }
+        return saveData(id, d => set(d, v));
+      }
+    };
+  });
   PANELS.forEach((k, i) => {
-    K["g" + i] = {label: k, get: c => c.panels[k]?.grade || "Not seen", kind: GRADES, save: (id, v) => saveData(id, d => d.panels[k] = {...d.panels[k], grade: v, conf: "high", photo: "edited in the app"})};
+    K["g" + i] = {
+      label: k, get: c => c.panels[k]?.grade || "Not seen", kind: GRADES,
+      save: async (id, v) => {
+        const partKeys = PANEL_TO_PART_KEYS[k] || [];
+        if (!partKeys.length) {
+          return saveData(id, d => d.panels[k] = {...d.panels[k], grade: v, conf: "high", photo: "edited in the app"});
+        }
+        const c = await saveData(id, d => d.panels[k] = {...d.panels[k], grade: v, conf: "high", photo: "edited in the app"}, true);
+        const msg = await syncVerifiedParts(id, k, partKeys.map(pk => ({
+          part_key: pk,
+          map: vp => mapPanelGradeToPartSync(v, vp),
+        })));
+        put(c);
+        return msg;
+      }
+    };
     K["t" + i] = {label: "Note", get: c => c.panels[k]?.note, save: (id, v) => saveData(id, d => d.panels[k] = {grade: "Not seen", ...d.panels[k], note: v || null})};
   });
-  K.n = {label: "Notes (anyone with the link can read these)", get: c => c.row.notes, kind: "area", save: (id, v) => save(id, () => ({notes: v || null}))};
-  MONEY.forEach(([label, col, kind = "money"], i) => K["m" + i] = {label, kind, get: c => money?.get(c.id)?.[col], save: (id, v) => {
-    if (kind === "money") {
-      const s = String(v ?? "").trim();
-      if (!s) return saveMoney(id, col, null);
-      const cleaned = s.replace(/[$,\s]/g, "");
-      const num = Number(cleaned);
-      if (!cleaned || !Number.isFinite(num) || num < 0) throw new Error(`${label} needs to be a number`);
-      return saveMoney(id, col, num);
-    }
-    return saveMoney(id, col, v || null);
-  }});
+  K.n = {label: "Notes (internal staff notes)", get: c => c.row.notes, kind: "area", save: (id, v) => save(id, () => ({notes: v || null}))};
   const show = (d, v) => v == null || v === "" ? "" : d.kind === "money" ? dollars(v) : d.kind === "numeric" ? Number(v).toLocaleString("en-CA") : v;
   function box(c, k, cls = "") {
     const d = K[k], v = d.get(c), text = show(d, v);
@@ -312,7 +406,7 @@ window.LIVE = (() => {
     const lcAct = isOwned && window.LC?.ready ? (window.LC.cardActionHTML?.(c) || "") : "";
     const primary = lcAct || (isOwned
       ? `<button type="button" class="cact-btn" data-cact="teardown" title="Open Teardown &amp; Parts" aria-label="Open Teardown &amp; Parts for ${esc(ymm(c) || c.id)}">${ICO.wrench}<span>Teardown &amp; Parts</span></button>`
-      : `<button type="button" class="cact-btn pri" data-cact="move" title="Claim into Our Yard" aria-label="Claim into Our Yard for ${esc(ymm(c) || c.id)}">${ICO.in}<span>Move to Our Yard</span></button>`);
+      : `<button type="button" class="cact-btn pri" data-cact="move" title="Move to In-Sheet" aria-label="Move ${esc(ymm(c) || c.id)} to In-Sheet">${ICO.in}<span>Move to In-Sheet</span></button>`);
     return `<div class="cact-bar" data-cid="${esc(c.id)}">
       ${primary}
       <div class="cact-r">
@@ -330,27 +424,27 @@ window.LIVE = (() => {
     try {
       let autoPriced = false;
       await saveData(id, d => {
-        d.sheet_match = { ...(d.sheet_match || {}), yard_id: wantIn ? id : null, basis: wantIn ? "moved to Our Yard in app" : "moved to Other Yard in app" };
+        d.sheet_match = { ...(d.sheet_match || {}), yard_id: wantIn ? id : null, basis: wantIn ? "moved to In-Sheet in app" : "moved to Out-Sheet in app" };
       });
       if (wantIn) {
         try {
           if (window.VAL?.ready && !window.VAL.hasValuation(id)) {
             const fam = await VAL.checkNewCarFamily(liveCar.decoded?.make, liveCar.decoded?.model, liveCar.decoded?.year || liveCar.decoded?.year_est, null);
             if (fam) {
-              await sb.from("car_valuations_v1").upsert({car_id: id, family_id: fam.family_id, curb_weight_tonnes: 1.5, recommended_path: "Dismantle"}, {onConflict: "car_id", ignoreDuplicates: true});
+              await sb.from("car_valuations").upsert({car_id: id, family_id: fam.family_id, curb_weight_tonnes: 1.5, recommended_path: "Dismantle"}, {onConflict: "car_id", ignoreDuplicates: true});
               await VAL.refresh();
               autoPriced = true;
             }
           }
-          await sb.from("vehicle_lifecycle_v1").upsert({car_id: id, lifecycle_stage: "in_yard"}, {onConflict: "car_id", ignoreDuplicates: true});
-          if (window.LC) await LC.refresh();
+          await sb.from("vehicle_lifecycle").upsert({car_id: id, lifecycle_stage: "in_yard"}, {onConflict: "car_id", ignoreDuplicates: true});
+          if (window.LC) await LC.refresh({ skipVerifiedParts: true });
         } catch {}
         load(CARS);
       } else if (window.LC) {
         LC.renderNav();
       }
       const name = ymm(liveCar) || id;
-      const msg = wantIn ? `${name} → Our Yard${autoPriced ? " (auto-priced)" : ""}` : `${name} → Other Yard`;
+      const msg = wantIn ? `${name} → In-Sheet${autoPriced ? " (auto-priced)" : ""}` : `${name} → Out-Sheet`;
       allowUndo ? toast(msg, "Undo", () => moveYard(CARS.find(x => x.id === id) || liveCar, !wantIn, false)) : toast(msg);
     } catch (e) {
       toast(why(e));
@@ -364,7 +458,7 @@ window.LIVE = (() => {
     rmTarget = CARS.find(x => x.id === car.id) || car;
     const dlg = $("lRmDlg");
     const isOwned = Boolean(rmTarget.sheet_match?.yard_id);
-    $("lRmSub").innerHTML = `<b>${esc(ymm(rmTarget) || rmTarget.id)}</b> <span class="cm-tag">${esc(rmTarget.id)}</span> <span class="cm-tag">${isOwned ? "Our Yard" : "Other Yard"}</span>${rmTarget.vin?.v ? `<br><span class="mono" style="font-size:12px">${esc(rmTarget.vin.v)}</span>` : ""}<br><br>This hides the vehicle from the active catalogue. You can undo right away or restore it later.`;
+    $("lRmSub").innerHTML = `<b>${esc(ymm(rmTarget) || rmTarget.id)}</b> <span class="cm-tag">${esc(rmTarget.id)}</span> <span class="cm-tag">${isOwned ? "In-Sheet" : "Out-Sheet"}</span>${rmTarget.vin?.v ? `<br><span class="mono" style="font-size:12px">${esc(rmTarget.vin.v)}</span>` : ""}<br><br>This hides the vehicle from the active catalogue. You can undo right away or restore it later.`;
     $("lRmGo").disabled = false;
     dlg.open || dlg.showModal();
   }
@@ -414,10 +508,10 @@ window.LIVE = (() => {
     const pathShort = p => p === "Repair, then sell" ? "Repair" : p;
     m.innerHTML = `<div class="cm-hd">
         <b>${esc(ymm(c) || c.id)}</b>
-        <small>${esc(c.id)} · ${isOwned ? "Our Yard" : "Other Yard"}${c.yard_spot ? " · Spot " + esc(c.yard_spot) : ""}</small>
+        <small>${esc(c.id)} · ${isOwned ? "In-Sheet" : "Out-Sheet"}${c.yard_spot ? " · Spot " + esc(c.yard_spot) : ""}</small>
       </div>
       <div class="cm-sec">
-        <button type="button" class="cm-btn${isOwned ? "" : " pri"}" data-cm="move">${isOwned ? ICO.swap : ICO.in}<span>${isOwned ? "Move to Other Yard" : "Move to Our Yard"}</span></button>
+        <button type="button" class="cm-btn${isOwned ? "" : " pri"}" data-cm="move">${isOwned ? ICO.swap : ICO.in}<span>${isOwned ? "Move to Out-Sheet" : "Move to In-Sheet"}</span></button>
       </div>
       <div class="cm-sep"></div>
       <div class="cm-sec">
@@ -483,7 +577,10 @@ window.LIVE = (() => {
   }
 
   L.img = (f, size) => file.has(f) ? store(file.get(f)[size + "_path"]) : "";
-  const asking = c => money?.get(c.id)?.asking;
+  const asking = c => {
+    const v = window.LC?.ready ? Number(window.LC.getState?.(c.id)?.ask_whole_cad || 0) : 0;
+    return v > 0 ? v : null;
+  };
   L.chips = c => {
     const lcSt = L.editor && window.LC?.ready && c.sheet_match?.yard_id ? window.LC.getStageInfo?.(c.id) : null;
     const stageChip = lcSt
@@ -494,8 +591,8 @@ window.LIVE = (() => {
   L.match = c => (!$("fPath").value || ($("fPath").value === "none" ? !c.row.path : c.row.path === $("fPath").value))
     && (!$("fStage").value || ($("fStage").value === "cleared" ? c.row.cleared : c.row.stage === $("fStage").value))
     && (!window.LC?.matchStage || window.LC.matchStage(c));
-  L.stats = () => { const n = f => CARS.filter(c => c.sheet_match.yard_id && f(c)).length; return [ // counts match what a tap shows: sheet cars only
-    [n(() => true), "in the sheet", "fSheet=in"], [CARS.length, "all cars", "fSheet="], [n(c => !c.row.path), "to decide", "fPath=none"], ...PATHS.map(p => [n(c => c.row.path === p), p.toLowerCase(), "fPath=" + encodeURIComponent(p)]),
+  L.stats = () => { const n = f => CARS.filter(c => c.sheet_match.yard_id && f(c)).length; return [ // counts match what a tap shows: In-Sheet cars only
+    [n(() => true), "In-Sheet", "fSheet=in"], [CARS.length, "all cars", "fSheet="], [n(c => !c.row.path), "to decide", "fPath=none"], ...PATHS.map(p => [n(c => c.row.path === p), p.toLowerCase(), "fPath=" + encodeURIComponent(p)]),
     [n(c => c.row.cleared), "cleared to sell", "fStage=cleared"], [n(c => c.need.around.length), "missing a side", "fPhoto=around"], [n(c => c.vin.check_digit !== "pass"), "VINs to read", "fVin=bad"]]; };
   const SHOT = [["Front", "front"], ["Back", "rear"], ["Left", "left"], ["Right", "right"], ["VIN", "vin"], ["Interior", "interior"], ["Dash", "airbag"], ["Engine", "engine"], ["Odo", "odometer"]];
   const types = v => Object.entries(TYPE).map(([k, t]) => `<option value="${k}"${k === v ? " selected" : ""}>${t}</option>`).join("");
@@ -528,19 +625,23 @@ window.LIVE = (() => {
     const stageCtrl = useLcStage
       ? `<div class="fv wide lc-ovstage"><span>Lifecycle Stage</span><div class="lc-ovstage-row"><span class="lc-sbadge st-${esc(lcStId)}">${esc(lcStLabel)}</span><button type="button" class="ib" data-go="Teardown &amp; Parts" style="height:34px;font-size:12.5px">Open Teardown &amp; Parts &rarr;</button></div></div>`
       : `<label class="fv sel"><span>Stage</span><select id="lStage">${opts(STAGES, r.stage)}</select></label>`;
+    const lcState = useLcStage ? window.LC?.getState?.(c.id) : null;
+    const lcFinSummary = lcState
+      ? `<div class="fv"><span>Acquisition / Tow</span><b>${lcState.acquisition_cost_cad > 0 ? dollars(lcState.acquisition_cost_cad) : "$0"}</b></div>${lcState.ask_whole_cad > 0 ? `<div class="fv"><span>Whole Ask</span><b>${dollars(lcState.ask_whole_cad)}</b></div>` : ""}${lcState.sold_whole_cad > 0 ? `<div class="fv"><span>Sold Whole</span><b class="ok">${dollars(lcState.sold_whole_cad)}</b></div>` : ""}`
+      : "";
     const yardStatus = ed ? `<div class="box"><h3>Yard &amp; Status</h3>
         <div class="row" style="justify-content:space-between;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)">
-          <span style="font-size:12.5px;font-weight:650;color:var(--mute)">Inventory Yard</span>
-          <div class="seg2" id="lScope" role="group" aria-label="Inventory yard">
-            <button type="button" data-sc="in" aria-pressed="${isOwned}">Our Owned</button>
-            <button type="button" data-sc="out" aria-pressed="${!isOwned}">Other Yard</button>
+          <span style="font-size:12.5px;font-weight:650;color:var(--mute)">Inventory List</span>
+          <div class="seg2" id="lScope" role="group" aria-label="Inventory list">
+            <button type="button" data-sc="in" aria-pressed="${isOwned}">In-Sheet</button>
+            <button type="button" data-sc="out" aria-pressed="${!isOwned}">Out-Sheet</button>
           </div>
         </div>
         <div style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)">
           <div style="font-size:12px;font-weight:650;color:var(--mute);margin-bottom:6px">Decision Path${r.path ? ` <span style="font-weight:500;color:var(--faint)">· tap active to clear</span>` : ""}</div>
           <div class="seg" id="lPath" role="group" aria-label="Decision path">${PATHS.map(p => `<button type="button" data-path="${esc(p)}" aria-pressed="${p === r.path}">${esc(p)}</button>`).join("")}</div>
         </div>
-        <div class="fgrid">${stageCtrl}${boxes(GROUPS["In the yard"])}${money ? box(c, "m0") + box(c, "m4", "wide") : ""}</div>
+        <div class="fgrid">${stageCtrl}${boxes(GROUPS["In the yard"])}${lcFinSummary}</div>
         <label class="ck"><input type="checkbox" id="lClear"${r.cleared ? " checked" : ""}> Cleared to sell (paperwork done)</label></div>` : "";
     const vinFix = ed && c.vin.check_digit === "pass" ? `<button type="button" class="ib" id="lFill">Fill blanks from VIN</button>` : "";
     const snapshot = `<div class="split"><div>
@@ -548,7 +649,7 @@ window.LIVE = (() => {
         <div class="thumbs" id="thumbs">${ph.map((p, k) => `<button data-k="${k}" aria-label="${esc(TYPE[p.type] || p.type)}"><img loading="lazy" src="${img(p.file, "thumb")}" alt=""></button>`).join("")}</div>` : `<div class="nophoto">No photos yet${ed ? `<button type="button" class="ib pri" data-go="Photos &amp; Damage">Add photos</button>` : ""}</div>`}
         <div class="summary">${chips(c)}</div>${box(c, "n", "wide note1")}</div>
       <div>${yardStatus}${Object.entries(GROUPS).slice(0, ed ? 2 : 3).map(([g, names]) => { const h = boxes(names); return h && `<div class="box"><h3>${g}</h3><div class="fgrid">${h}</div>${g === "Vehicle" ? `<p class="hint">${esc(vinLine(c))}</p>${vinFix}` : ""}</div>`; }).join("")}
-        <div class="box"><h3>Records</h3><div class="kv">${[["Inventory yard", isOwned ? "Our Owned" : "Other Yard"], ["Sell whole?", c.sell_whole], ["Specs from", c.spec.src ? `${c.spec.src} (${c.spec.conf})` : c.decoded.src], ["Last changed", new Date(r.updated_at).toLocaleString("en-CA", {dateStyle: "medium", timeStyle: "short"})]].filter(x => x[1]).map(([a, b]) => `<div><span>${a}</span>${esc(b)}</div>`).join("")}${c.gps ? `<div><span>Yard position</span><a href="https://maps.apple.com/?ll=${c.gps[0]},${c.gps[1]}&z=19" target="_blank" rel="noopener">Open in Maps</a></div>` : ""}</div></div>
+        <div class="box"><h3>Records</h3><div class="kv">${[["Inventory list", isOwned ? "In-Sheet" : "Out-Sheet"], ["Sell whole?", c.sell_whole], ["Specs from", c.spec.src ? `${c.spec.src} (${c.spec.conf})` : c.decoded.src], ["Last changed", new Date(r.updated_at).toLocaleString("en-CA", {dateStyle: "medium", timeStyle: "short"})]].filter(x => x[1]).map(([a, b]) => `<div><span>${a}</span>${esc(b)}</div>`).join("")}${c.gps ? `<div><span>Yard position</span><a href="https://maps.apple.com/?ll=${c.gps[0]},${c.gps[1]}&z=19" target="_blank" rel="noopener">Open in Maps</a></div>` : ""}</div></div>
         ${ed ? `<button type="button" class="ib del" id="lDrop">Remove this car</button>` : ""}</div></div>`;
     const valBlock = ed && window.VAL ? VAL.renderValuationTab(c) : "";
     const summary = hasV ? `${valBlock}${snapshot}` : `${snapshot}${valBlock}`;
@@ -609,7 +710,7 @@ window.LIVE = (() => {
     dlg.ondrop = e => { if ($("lForm") || !e.dataTransfer.files.length) return; e.preventDefault(); add(id, shootType, e.dataTransfer.files); };
     if (q(".db")) {
       q(".db").onclick = e => { const b = e.target.closest("button.fv"); b && editBox(b, CARS.find(x => x.id === id) || c); };
-      q(".db").onchange = e => { const k = e.target.dataset.k; if (k && e.target.tagName === "SELECT") Promise.resolve(K[k].save(id, e.target.value)).then(() => toast("Saved"), err => { toast(why(err)); redraw(cur); }); };
+      q(".db").onchange = e => { const k = e.target.dataset.k; if (k && e.target.tagName === "SELECT") Promise.resolve(K[k].save(id, e.target.value)).then(msg => toast(typeof msg === "string" && msg ? msg : "Saved"), err => { toast(why(err)); redraw(cur); }); };
     }
     if ($("lScope")) $("lScope").onclick = e => {
       const b = e.target.closest("button[data-sc]"); if (!b) return;
@@ -687,32 +788,33 @@ window.LIVE = (() => {
       const rows = must(await sb.rpc("car_history", {car: c.id})); if (!el.isConnected) return;
       const read = {
         cars: r => ({...Object.fromEntries(Object.entries(K).filter(([k]) => /^[fgt]/.test(k)).map(([k, d]) => [k[0] === "t" ? `${PANELS[k.slice(1)]} note` : d.label, show(d, d.get({...structuredClone(r.data), panels: r.data.panels || {}}))])), "Path": r.path, "Stage": r.stage, "Cleared to sell": r.cleared ? "Yes" : "No", "Notes": r.notes, "Photo order": (r.data.order || []).join(), "Jobs": (r.data.ask || []).join("; "), "Removed": r.removed_at ? "Yes" : "No"}),
-        photos: r => ({[`Photo ${TYPE[r.type] || r.type}`]: r.removed_at ? "not shown" : "in the catalogue", "Photo label": TYPE[r.type] || r.type}),
-        car_money: r => Object.fromEntries(MONEY.map(([l, col, kind = "money"]) => [l, show({kind}, r[col])]))};
-      const now = {cars: c.row, car_money: money?.get(c.id)}, names = Object.fromEntries(c.row.photos.map(p => [p.name, p])), out = [];
+        photos: r => ({[`Photo ${TYPE[r.type] || r.type}`]: r.removed_at ? "not shown" : "in the catalogue", "Photo label": TYPE[r.type] || r.type})};
+      const now = {cars: c.row}, names = Object.fromEntries(c.row.photos.map(p => [p.name, p])), out = [];
       rows.forEach((h, i) => {
+        if (!read[h.tbl]) return;
         const same = x => x.tbl === h.tbl && (h.tbl !== "photos" || x.old.name === h.old.name), later = rows.slice(0, i).findLast(same)?.old || (h.tbl === "photos" ? names[h.old.name] : now[h.tbl]); if (!later) return;
         const a = read[h.tbl](h.old), b = read[h.tbl](later), diff = Object.keys(b).filter(k => (a[k] ?? "") !== (b[k] ?? ""));
         const line = k => k === "Photo order" ? "Photos put in a new order" : k === "Jobs" ? "Job list changed" : `${esc(k)}: <s>${esc(a[k] || "blank")}</s> → <b>${esc(b[k] || "blank")}</b>`;
         if (diff.length) out.push(`<li><span>${esc(new Date(h.at).toLocaleString("en-CA", {dateStyle: "medium", timeStyle: "short"}))} · ${esc(h.who || "Supabase")}</span>${diff.map(line).join("<br>")}</li>`);
       });
       el.className = ""; el.innerHTML = out.length ? `<ul class="hist">${out.join("")}</ul>` : `<p class="hint">No changes yet. Every edit from now on shows up here with who made it.</p>`;
-    } catch (e) { if (el.isConnected) el.textContent = /find the function|schema cache/i.test(e.message) ? "Run setup6_phase1_yard_os.sql in Supabase to see the history here." : why(e); }
+    } catch (e) { if (el.isConnected) el.textContent = /find the function|schema cache/i.test(e.message) ? "History is unavailable right now." : why(e); }
   }
 
   // ---- add a car
   const FIRST = ["VIN", "Year", "Make", "Model", "Trim", "Colour", "Plate", "Yard spot"];
   function addCar() {
-    const dlg = $("dlg"), nextId = () => "NS-" + (Math.max(106, ...CARS.map(x => +(x.id.match(/^NS-(\d+)$/) || [])[1] || 0)) + 1); // hidden key: links photos, prices and history
-    let yardScope = "in"; // default: Our Owned (user can toggle to Other Yard)
+    const dlg = $("dlg");
+    const nextId = () => "NS-" + (Math.max(106, ...allCarIds.map(x => +(String(x).match(/^NS-(\d+)$/) || [])[1] || 0), ...CARS.map(x => +(String(x.id).match(/^NS-(\d+)$/) || [])[1] || 0)) + 1); // hidden key: links photos, lifecycle and history
+    let yardScope = "in"; // default: In-Sheet (user can toggle to Out-Sheet)
     let matchedFam = null;
     dlg.innerHTML = `<div class="dh"><h2 id="dTitle">Add a car</h2><button class="ib" id="dClose">Cancel</button></div>
       <form class="db live" id="lForm"><div class="box">
         <div style="margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line)">
-          <div style="font-size:12.5px;font-weight:700;color:var(--mute);margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em">Which yard does this car belong to?</div>
-          <div class="seg2" id="lAddScope" role="group" aria-label="Add to yard" style="width:100%;display:grid;grid-template-columns:1fr 1fr">
-            <button type="button" data-sc="in" aria-pressed="true" style="height:40px;font-weight:650">Our Owned (Our Yard)</button>
-            <button type="button" data-sc="out" aria-pressed="false" style="height:40px;font-weight:650">Other Yard (Background)</button>
+          <div style="font-size:12.5px;font-weight:700;color:var(--mute);margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em">Which inventory list does this car belong to?</div>
+          <div class="seg2" id="lAddScope" role="group" aria-label="Inventory list" style="width:100%;display:grid;grid-template-columns:1fr 1fr">
+            <button type="button" data-sc="in" aria-pressed="true" style="height:40px;font-weight:650">In-Sheet (Active Inventory)</button>
+            <button type="button" data-sc="out" aria-pressed="false" style="height:40px;font-weight:650">Out-Sheet (Background Yard)</button>
           </div>
         </div>
         <div class="form">
@@ -747,28 +849,29 @@ window.LIVE = (() => {
       const now = Object.fromEntries(new FormData(form)), btn = form.querySelector(".savebar button"), id = nextId(), v = cleanVin(now[F_AT.VIN]);
       if (!vinOk(v, id)) return;
       const data = blankCar(id);
-      data.sheet_match = { yard_id: yardScope === "in" ? id : null, basis: yardScope === "in" ? "added to Our Yard in app" : "added to Other Yard in app" };
+      data.sheet_match = { yard_id: yardScope === "in" ? id : null, basis: yardScope === "in" ? "added to In-Sheet in app" : "added to Out-Sheet in app" };
       if (v === asked) ["Engine", "Transmission", "Drive", "Body"].forEach(l => got[l] && FIELDS[F_AT[l].slice(1)][2](data, got[l])); // details the VIN gave that the short form doesn't show
       FIRST.forEach(l => now[F_AT[l]].trim() && FIELDS[F_AT[l].slice(1)][2](data, now[F_AT[l]].trim()));
       btn.disabled = true; err.textContent = "";
       try {
         const {error} = await sb.from("cars").insert({id, data});
         if (error) throw error.code === "23505" ? new Error("Someone added a car at the same moment. Press save again.") : error;
+        allCarIds.push(id);
         if (yardScope === "in") {
           try {
             if (matchedFam) {
-              await sb.from("car_valuations_v1").upsert({car_id: id, family_id: matchedFam.family_id, curb_weight_tonnes: 1.5, recommended_path: "Dismantle"}, {onConflict: "car_id"});
+              await sb.from("car_valuations").upsert({car_id: id, family_id: matchedFam.family_id, curb_weight_tonnes: 1.5, recommended_path: "Dismantle"}, {onConflict: "car_id"});
               if (window.VAL) await VAL.refresh();
             }
-            await sb.from("vehicle_lifecycle_v1").upsert({car_id: id, lifecycle_stage: "in_yard"}, {onConflict: "car_id"});
-            if (window.LC) await LC.refresh();
+            await sb.from("vehicle_lifecycle").upsert({car_id: id, lifecycle_stage: "in_yard"}, {onConflict: "car_id"});
+            if (window.LC) await LC.refresh({ skipVerifiedParts: true });
           } catch {}
         }
         const car = toCar(await getRow(id)); dirty = false;
         if (yardScope === "out" && $("fSheet").value === "in") $("fSheet").value = "out";
         else if (yardScope === "in" && $("fSheet").value === "out") $("fSheet").value = "in";
         put(car); tab = "Photos & Damage"; open(car);
-        toast(yardScope === "in" ? (matchedFam ? "Added to Our Yard + auto-priced! Now take photos." : "Added to Our Yard. Now take its photos.") : "Added to Other Yard. Now take its photos.");
+        toast(yardScope === "in" ? (matchedFam ? "Added to In-Sheet + auto-priced! Now take photos." : "Added to In-Sheet. Now take its photos.") : "Added to Out-Sheet. Now take its photos.");
       } catch (e) { btn.disabled = false; err.textContent = why(e); }
     };
   }
@@ -779,9 +882,10 @@ window.LIVE = (() => {
   L.table = () => {
     if (view !== "table") return "";
     const pick = (cls, o, v, none) => L.editor ? `<select class="${cls}" aria-label="${cls === "tPath" ? "Path" : "Stage"}">${none ? `<option value="">Not decided</option>` : ""}${opts(o, v)}</select>` : esc(v || "Not decided");
-    if (L.editor && window.VAL?.ready) return VAL.renderTable(list, pick, PATHS, STAGES, money, asking);
+    if (L.editor && window.VAL?.ready) return VAL.renderTable(list, pick, PATHS, STAGES, false, asking);
     if (sortBy) { const k = SORTS[sortBy.col]; list.sort((a, b) => { const x = k(a), y = k(b); return (x < y ? -1 : x > y ? 1 : 0) * sortBy.dir; }); }
-    const heads = Object.keys(SORTS).filter(h => (h !== "Asking" || money) && h !== "Est. Net");
+    const hasLc = Boolean(window.LC?.ready);
+    const heads = Object.keys(SORTS).filter(h => (h !== "Asking" || hasLc) && h !== "Est. Net");
     const stageCell = c => {
       if (L.editor && window.LC?.ready && c.sheet_match?.yard_id) {
         const st = window.LC.getStageInfo?.(c.id);
@@ -789,8 +893,12 @@ window.LIVE = (() => {
       }
       return pick("tStage", STAGES, c.row.stage);
     };
+    const partsCell = c => {
+      const ps = window.VAL?.getCarPartsSummary?.(c);
+      return ps ? (ps.audited ? `${ps.available} avail / ${ps.total}` : "Not audited yet") : "Not audited yet";
+    };
     return `<div class="twrap"><table class="inv"><thead><tr><th></th>${heads.map(h => `<th aria-sort="${sortBy?.col === h ? (sortBy.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-sort="${h}">${h}</button></th>`).join("")}</tr></thead><tbody>${list.map(c => `<tr data-id="${esc(c.id)}"><td class="tp">${hero(c) ? `<img loading="lazy" src="${img(hero(c), "thumb")}" alt="">` : ""}</td>
-      <td><button type="button" class="tid">${esc(ymm(c))}</button><small>${esc([c.colour, c.plate, c.vin.v].filter(Boolean).join(" · "))}</small></td><td><div class="val-decrow">${pick("tPath", PATHS, c.row.path, true)}${L.menuBtn(c)}</div></td><td>${stageCell(c)}</td><td>${esc(c.yard_spot)}</td>${money ? `<td>${asking(c) != null ? dollars(asking(c)) : ""}</td>` : ""}<td>${goodN(c)} of ${c.parts.length}</td><td>${c.need.all.length || "Done"}</td><td>${esc(new Date(c.row.updated_at).toLocaleDateString("en-CA", {month: "short", day: "numeric"}))}</td></tr>`).join("")}</tbody></table></div>`;
+      <td><button type="button" class="tid">${esc(ymm(c))}</button><small>${esc([c.colour, c.plate, c.vin.v].filter(Boolean).join(" · "))}</small></td><td><div class="val-decrow">${pick("tPath", PATHS, c.row.path, true)}${L.menuBtn(c)}</div></td><td>${stageCell(c)}</td><td>${esc(c.yard_spot)}</td>${hasLc ? `<td>${asking(c) != null ? dollars(asking(c)) : ""}</td>` : ""}<td>${esc(partsCell(c))}</td><td>${c.need.all.length || "Done"}</td><td>${esc(new Date(c.row.updated_at).toLocaleDateString("en-CA", {month: "short", day: "numeric"}))}</td></tr>`).join("")}</tbody></table></div>`;
   };
   const MORE_F = ["fMake", "fDmg", "fVin", "fPhoto", "fBatch", "fPath", "fStage"];
   function updateMoreF() {
@@ -828,54 +936,122 @@ window.LIVE = (() => {
   // ---- export
   function saveFile(name, text, type) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
   const cell = v => { v = String(v ?? ""); if (/^[\s\t\r\n]*[=+\-@]|^[\t\r]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; }; // ' stops a spreadsheet running text as a formula
-  const COLS = () => [["Path", c => c.row.path], ["Stage", c => c.row.stage], ["Cleared to sell", c => c.row.cleared ? "Yes" : "No"], ["In sheet", c => c.sheet_match.yard_id ? "Yes" : "No"],
-    ...FIELDS.map(([l, get]) => [l, get]), ["VIN check", c => c.vin.check_digit], ["Sell whole?", c => c.sell_whole], ["Parts likely good", goodN], ["Photos", c => c.photos.length], ["Photos still to take", c => c.need.all.join("; ")], ["Jobs", c => c.ask.join("; ")], ["Notes", c => c.row.notes],
-    ...(money ? MONEY.map(([l, col]) => [l, c => money.get(c.id)?.[col]]) : []), ["Last changed", c => c.row.updated_at]];
+  const COLS = () => [["Path", c => c.row.path], ["Stage", c => c.row.stage], ["Cleared to sell", c => c.row.cleared ? "Yes" : "No"], ["Inventory list", c => c.sheet_match.yard_id ? "In-Sheet" : "Out-Sheet"],
+    ...FIELDS.map(([l, get]) => [l, get]), ["VIN check", c => c.vin.check_digit], ["Sell whole?", c => c.sell_whole],
+    ["Audited parts (available)", c => { const s = window.VAL?.getCarPartsSummary?.(c); return s?.audited ? s.available : ""; }],
+    ["Audited parts (likely good)", c => { const s = window.VAL?.getCarPartsSummary?.(c); return s?.audited ? s.likelyGood : ""; }],
+    ["Photos", c => c.photos.length], ["Photos still to take", c => c.need.all.join("; ")], ["Jobs", c => c.ask.join("; ")], ["Notes", c => c.row.notes],
+    ...(window.LC?.ready ? [
+      ["Acquisition ($)", c => window.LC.getState(c.id).acquisition_cost_cad || ""],
+      ["Whole ask ($)", c => window.LC.getState(c.id).ask_whole_cad || ""],
+      ["Sold whole ($)", c => window.LC.getState(c.id).sold_whole_cad || ""],
+      ["Hulk scrap ($)", c => window.LC.getState(c.id).hulk_scrap_cad || ""],
+    ] : []), ["Last changed", c => c.row.updated_at]];
   L.csv = cars => { const cols = COLS(); return "\uFEFF" + [cols.map(([h]) => cell(h)).join(","), ...cars.map(c => cols.map(([, f]) => cell(f(c))).join(","))].join("\r\n"); };
   const today = () => new Date().toLocaleDateString("en-CA");
   async function backup() {
-    try { const cars = must(await sb.from("cars").select("*,photos(*)").order("id").limit(1000)); saveFile(`catalogue-backup-${today()}.json`, JSON.stringify({cars, money: money && [...money.values()]}), "application/json"); toast("Backup saved: every car and its details, not the picture files"); } catch (e) { toast(why(e)); }
-  }
-
-  // ---- one-time move from the old catalogue. Safe to stop and press again: finished photos and cars are skipped.
-  let stop = false;
-  async function move(limit) {
-    const say = t => $("mSay").textContent = t; stop = false;
-    $("mTry").disabled = $("mAll").disabled = true;
-    const lock = await navigator.wakeLock?.request("screen").catch(() => null);
+    toast("Preparing full database backup…", 0, 0, true);
     try {
-      const old = JSON.parse((await (await fetch("../data.js")).text()).replace(/^[^=]*=/, "").replace(/;\s*$/, ""));
-      const have = new Map(must(await sb.from("cars").select("id,photos(name)").limit(1000)).map(r => [r.id, new Set(r.photos.map(p => p.name))]));
-      const todo = old.filter(c => !have.has(c.id) || c.photos.some(p => !have.get(c.id).has(p.file))).slice(0, limit), total = todo.reduce((n, c) => n + c.photos.length, 0);
-      let n = 0, bad = []; $("mBar").max = total || 1;
-      for (const c of todo) {
-        if (stop) break;
-        const {photos, parts, id, ...data} = c, got = have.get(id) || new Set(), rows = [], left = photos.map((p, i) => [p, i]).filter(([p]) => !got.has(p.file));
-        n += photos.length - left.length;
-        await Promise.all(Array.from({length: 6}, async () => {
-          for (let x; !stop && (x = left.shift());) {
-            const [p, i] = x, key = p.file.replace(/[^\w-]/g, "_"), row = {name: p.file, car_id: id, type: p.type, seq: i, added: false, full_path: `old/${key}.jpg`, thumb_path: `old/${key}-s.jpg`};
-            try { for (const [size, path] of [["full", row.full_path], ["thumb", row.thumb_path]]) { const r = await fetch(`../img/${size}/${encodeURIComponent(p.file)}.jpg`); if (!r.ok) throw new Error(`${p.file} not found`); await upload(path, await r.blob()); } rows.push(row); } catch (e) { bad.push(`${id}: ${why(e)}`); }
-            $("mBar").value = ++n; say(`${n} of ${total} photos · ${id}`);
-          }
-        }));
-        must(await sb.from("cars").upsert({id, data: {...data, moved: photos.length}}, {onConflict: "id", ignoreDuplicates: true}));
-        if (rows.length) must(await sb.from("photos").upsert(rows, {onConflict: "name", ignoreDuplicates: true}));
-      }
-      say(bad.length ? `${bad.length} photos didn't make it (${bad[0]}). Press the button again.` : stop ? "Stopped. Press the button to carry on." : `Done: ${todo.length} cars moved.`);
-      await refresh();
-    } catch (e) { say(why(e) + " Press the button again to carry on."); }
-    lock?.release(); $("mTry").disabled = $("mAll").disabled = false;
+      const [cars, photos, vehicle_lifecycle, pulled_parts_inventory, car_valuations, car_verified_parts, platform_families, part_price_benchmarks] = await Promise.all([
+        fetchAll("cars", "*", "id"),
+        fetchAll("photos", "*", "name"),
+        fetchAll("vehicle_lifecycle", "*", "car_id"),
+        fetchAll("pulled_parts_inventory", "*", "id"),
+        fetchAll("car_valuations", "*", "car_id"),
+        fetchAll("car_verified_parts", "*", "id"),
+        fetchAll("platform_families", "*", "family_id"),
+        fetchAll("part_price_benchmarks", "*", "id"),
+      ]);
+      const payload = {
+        exported_at: new Date().toISOString(),
+        counts: {
+          cars: cars.length,
+          photos: photos.length,
+          vehicle_lifecycle: vehicle_lifecycle.length,
+          pulled_parts_inventory: pulled_parts_inventory.length,
+          car_valuations: car_valuations.length,
+          car_verified_parts: car_verified_parts.length,
+          platform_families: platform_families.length,
+          part_price_benchmarks: part_price_benchmarks.length,
+        },
+        cars,
+        photos,
+        vehicle_lifecycle,
+        pulled_parts_inventory,
+        car_valuations,
+        car_verified_parts,
+        platform_families,
+        part_price_benchmarks,
+      };
+      saveFile(`yard-os-backup-${today()}.json`, JSON.stringify(payload), "application/json");
+      toast(`Full backup saved (${cars.length} cars, ${car_verified_parts.length} audited parts, ${pulled_parts_inventory.length} inventory rows)`);
+    } catch (e) { toast(why(e)); }
   }
 
-  // ---- page furniture and sign-in
+  // ---- dedicated Staff-Only Gate & page furniture
+  function renderStaffGate(session, isEditor) {
+    const gate = $("staffGate");
+    if (!gate) return;
+    if (isEditor) {
+      document.body.classList.remove("staff-locked");
+      gate.hidden = true;
+      return;
+    }
+    document.body.classList.add("staff-locked");
+    gate.hidden = false;
+    if (session) {
+      gate.innerHTML = `<div class="staff-card">
+        <div class="staff-head">
+          <span class="staff-badge">Internal Staff Only</span>
+          <h1>Excel Auto Salvage &middot; Internal Yard OS</h1>
+          <p>Halifax, NS &middot; Staff-only inventory, valuation, teardown &amp; parts warehouse.</p>
+        </div>
+        <div class="staff-warn" role="alert"><b>${esc(session.user?.email || "This account")}</b> is signed in, but does not have Staff Yard OS editor permissions.</div>
+        <div class="staff-actions">
+          <button type="button" class="ib pri" id="gateOut">Sign out &amp; switch account</button>
+          <a class="staff-publink" href="../">&larr; Open Public Buyer Catalog</a>
+        </div>
+      </div>`;
+      $("gateOut").onclick = async () => { await sb.auth.signOut({scope: "local"}); location.reload(); };
+      return;
+    }
+    gate.innerHTML = `<div class="staff-card">
+      <div class="staff-head">
+        <span class="staff-badge">Internal Staff Only</span>
+        <h1>Excel Auto Salvage &middot; Internal Yard OS</h1>
+        <p>Sign in with your staff account to manage vehicles, parts inventory, valuations &amp; P&amp;L.</p>
+      </div>
+      <form id="gateForm" class="staff-form">
+        <label>Staff Email<input id="gateMail" type="email" autocomplete="username" required placeholder="name@excelautosalvage.ca"></label>
+        <label>Password<input id="gatePass" type="password" autocomplete="current-password" required></label>
+        <p class="err" id="gateErr" role="alert"></p>
+        <div class="staff-actions">
+          <button type="submit" class="ib pri" id="gateGo">Sign in to Yard OS</button>
+        </div>
+      </form>
+      <div class="staff-sep"></div>
+      <a class="staff-publink" href="../">&larr; Open Public Buyer Catalog</a>
+    </div>`;
+    $("gateForm").onsubmit = async e => {
+      e.preventDefault();
+      $("gateErr").textContent = "";
+      $("gateGo").disabled = true;
+      const {error} = await sb.auth.signInWithPassword({email: $("gateMail").value.trim(), password: $("gatePass").value});
+      if (error) {
+        $("gateErr").textContent = /invalid/i.test(error.message) ? "Wrong email or password." : why(error);
+        $("gateGo").disabled = false;
+      } else {
+        location.reload();
+      }
+    };
+  }
+
   function setUser(session, ok) {
     L.editor = !!ok;
-    $("lIn").hidden = !!session; $("lOut").hidden = !session;
-    for (const id of ["lAdd", "lBack", "lSel", "lViewKanban"]) if ($(id)) $(id).hidden = !ok;
+    for (const id of ["lAdd", "lBack", "lSel", "lViewKanban", "lOut"]) if ($(id)) $(id).hidden = !ok;
     if (!ok && view === "kanban") view = "cards";
     document.querySelectorAll("#lView button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === view));
-    if (session && !ok) toast(`${session.user.email} is signed in but isn't set up as an editor.`);
+    renderStaffGate(session, !!ok);
   }
   function setView(v) {
     if (v === "kanban" && !L.editor) v = "cards";
@@ -885,24 +1061,18 @@ window.LIVE = (() => {
     render();
   }
   L.start = async () => {
-    document.title = "Excel Auto Salvage · Live catalogue"; document.body.classList.add("is-live");
-    document.querySelector(".tag").textContent = "V1.0 · Full 86-Car Parts Audit";
+    document.title = "Excel Auto Salvage · Yard OS"; document.body.classList.add("is-live");
+    const tagEl = document.querySelector(".tag");
+    if (tagEl) tagEl.textContent = "Excel Auto Salvage · Yard OS";
     document.querySelector(".lede")?.remove();
     document.querySelector(".links").className = "lbtns";
-    document.querySelector(".lbtns").innerHTML = `<button class="ib pri" id="lAdd" hidden>+ Add car</button><button class="ib" id="lIn" hidden>Sign in to edit</button><button class="ib" id="lMove" hidden>Move the old catalogue in</button>
-      <button class="ib" id="lMenuB" popovertarget="lMenu" aria-label="More">More</button><div id="lMenu" popover><button id="lCsv">Export CSV</button><button id="lBack" hidden>Download a backup</button><button id="lOut" hidden>Sign out</button></div>`;
+    document.querySelector(".lbtns").innerHTML = `<button class="ib pri" id="lAdd" hidden>+ Add car</button><a class="ib" href="../">Public Catalog &nearr;</a><button class="ib" id="lOut" hidden>Sign out</button>
+      <button class="ib" id="lMenuB" popovertarget="lMenu" aria-label="More">More</button><div id="lMenu" popover><button id="lCsv">Export CSV</button><button id="lBack" hidden>Download a backup</button></div>`;
     $("lMenuB").addEventListener("click", () => { const r = $("lMenuB").getBoundingClientRect(); $("lMenu").style.top = r.bottom + 6 + "px"; $("lMenu").style.right = Math.max(8, innerWidth - r.right) + "px"; });
     $("lMenu").onclick = () => $("lMenu").hidePopover();
     $("lAdd").onclick = addCar; $("lBack").onclick = backup;
     $("lCsv").onclick = () => { saveFile(`catalogue-${today()}.csv`, L.csv(list), "text/csv"); toast(`${list.length} cars exported${list.length < CARS.length ? " (the ones showing with your filters)" : ""}`); };
-    $("lMove").onclick = () => $("move").showModal(); $("mTry").onclick = () => move(3); $("mAll").onclick = () => move(Infinity); $("mStop").onclick = () => { stop = true; $("move").close(); };
-    $("lIn").onclick = () => $("auth").showModal(); $("aNo").onclick = () => $("auth").close();
     $("lOut").onclick = async () => { await sb.auth.signOut({scope: "local"}); location.reload(); };
-    $("aForm").onsubmit = async e => {
-      e.preventDefault(); $("aErr").textContent = ""; $("aGo").disabled = true;
-      const {error} = await sb.auth.signInWithPassword({email: $("aMail").value.trim(), password: $("aPass").value});
-      if (error) { $("aErr").textContent = /invalid/i.test(error.message) ? "Wrong email or password." : why(error); $("aGo").disabled = false; } else location.reload();
-    };
     document.querySelectorAll("#lView button").forEach(b => { b.onclick = () => setView(b.dataset.v); b.setAttribute("aria-pressed", b.dataset.v === view); });
     $("lMoreF").onclick = () => {
       const bar = document.querySelector(".bar");
@@ -918,9 +1088,9 @@ window.LIVE = (() => {
       if (window.LC?.ready) {
         const ids = [...picked], owned = [], otherIds = [];
         for (const id of ids) (CARS.find(c => c.id === id)?.sheet_match?.yard_id ? owned : otherIds).push(id);
-        if (!otherIds.length) return toast("Stage for Our Owned cars is managed in Lifecycle / Pipeline.");
+        if (!otherIds.length) return toast("Stage for In-Sheet cars is managed in Lifecycle / Pipeline.");
         if (owned.length) {
-          if (!confirm(`Set ${v} on ${otherIds.length} Other Yard car${otherIds.length === 1 ? "" : "s"}? (${owned.length} Our Owned car${owned.length === 1 ? "" : "s"} skipped — Lifecycle owns stage.)`)) return;
+          if (!confirm(`Set ${v} on ${otherIds.length} Out-Sheet car${otherIds.length === 1 ? "" : "s"}? (${owned.length} In-Sheet car${owned.length === 1 ? "" : "s"} skipped — Lifecycle owns stage.)`)) return;
           return bulk(() => ({stage: v}), `Set ${v}`, otherIds, true);
         }
       }
@@ -931,11 +1101,11 @@ window.LIVE = (() => {
     const bulkYard = async wantIn => {
       if (!picked?.size) return;
       const ids = [...picked];
-      await bulk(row => ({data: {...row.data, sheet_match: {...(row.data.sheet_match || {}), yard_id: wantIn ? row.id : null, basis: wantIn ? "moved to Our Yard (bulk)" : "moved to Other Yard (bulk)"}}}), wantIn ? "Move to Our Yard" : "Move to Other Yard");
+      await bulk(row => ({data: {...row.data, sheet_match: {...(row.data.sheet_match || {}), yard_id: wantIn ? row.id : null, basis: wantIn ? "moved to In-Sheet (bulk)" : "moved to Out-Sheet (bulk)"}}}), wantIn ? "Move to In-Sheet" : "Move to Out-Sheet");
       if (wantIn) {
         try {
-          await sb.from("vehicle_lifecycle_v1").upsert(ids.map(car_id => ({car_id, lifecycle_stage: "in_yard"})), {onConflict: "car_id", ignoreDuplicates: true});
-          if (window.LC) await LC.refresh();
+          await sb.from("vehicle_lifecycle").upsert(ids.map(car_id => ({car_id, lifecycle_stage: "in_yard"})), {onConflict: "car_id", ignoreDuplicates: true});
+          if (window.LC) await LC.refresh({ skipVerifiedParts: true });
         } catch {}
         load(CARS);
       }
@@ -1033,35 +1203,49 @@ window.LIVE = (() => {
     grid.addEventListener("change", e => {
       const id = e.target.closest("[data-id]")?.dataset.id; if (!id) return;
       if (e.target.classList.contains("tStage") && window.LC?.ready && CARS.find(c => c.id === id)?.sheet_match?.yard_id) {
-        toast("Stage for Our Owned cars is managed in Lifecycle.");
+        toast("Stage for In-Sheet cars is managed in Lifecycle.");
         return render();
       }
       quick(id, e.target.classList.contains("tPath") ? {path: e.target.value || null} : {stage: e.target.value}, "Saved").then(render);
     });
-    grid.innerHTML = `<div class="empty">Loading cars…</div>`;
     window.VAL && VAL.init({sb, esc, toast, why, redraw, openCar: c => open(c), quick, getCars: () => CARS, isEditor: () => L.editor, hero, img, diagram, render});
     window.LC && LC.init({sb, esc, toast, why, redraw, openCarTab: (c, t) => { tab = normTab(t); open(c); }, getCars: () => CARS, getFilteredCars: () => list, isEditor: () => L.editor, hero, img, render,
       getView: () => view,
       setView: v => setView(v),
       getStorageUrl: path => store(path),
-      syncCarStage: () => {},
-      syncPaidCost: (carId, amt) => { const n = Number(amt); return saveMoney(carId, "paid", Number.isFinite(n) && n > 0 ? n : null, true).catch(() => {}); },
-      getLaborRate: () => window.VAL?.getLaborRate?.() ?? 45,
-      getPaidCost: carId => Number(money?.get(carId)?.paid || 0)});
+      syncCarStage: (carId, nextStage) => {
+        const c = CARS.find(x => x.id === carId);
+        if (c) {
+          c.stage = nextStage;
+          if (c.row) c.row.stage = nextStage;
+        }
+      },
+      getLaborRate: () => window.VAL?.getLaborRate?.() ?? 45});
     try {
       const {data: {session}} = await sb.auth.getSession();
-      setUser(session, session && must(await sb.rpc("am_editor")));
-      if (L.editor && $("fSort") && !$("fSort").querySelector('option[value="val"]')) {
+      const isEd = Boolean(session && must(await sb.rpc("am_editor")));
+      setUser(session, isEd);
+      if (!L.editor) return;
+      grid.innerHTML = `<div class="empty">Loading Yard OS…</div>`;
+      if ($("fSort") && !$("fSort").querySelector('option[value="val"]')) {
         $("fSort").insertAdjacentHTML("afterbegin", `<option value="val">Sort: Optimal Net</option><option value="part">Sort: Net Part-Out</option><option value="reuse">Sort: Duplicate Family</option>`);
         $("fSort").value = "val";
       }
       await refresh();
       openHash(true);
-      if (L.editor) window.LC?.subscribeRealtime?.();
-      if (!CARS.length) grid.innerHTML = `<div class="empty">${L.editor ? "Empty so far. Press “Move the old catalogue in” to start." : "No cars here yet."}</div>`;
-    } catch (e) { grid.innerHTML = `<div class="empty">${/find the (table|function)|schema cache/i.test(e.message) ? "The database isn't set up yet: run setup.sql in Supabase." : "Couldn't load the cars: " + esc(why(e))}</div>`; }
+      window.LC?.subscribeRealtime?.();
+      if (!CARS.length) grid.innerHTML = `<div class="empty">No vehicles in the catalogue yet. Click <b>+ Add car</b> above to add one.</div>`;
+    } catch (e) {
+      if (!L.editor) {
+        renderStaffGate(null, false);
+        const errEl = $("gateErr");
+        if (errEl) errEl.textContent = "Couldn't verify session: " + why(e);
+      } else {
+        grid.innerHTML = `<div class="empty">Couldn't load the Yard OS: ${esc(why(e))}</div>`;
+      }
+    }
     // Coming back to the page picks up what others changed; never while a car is open.
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - loadedAt > 6e4 && !$("dlg").open && !busy && !picked) refresh().catch(() => {}); });
+    document.addEventListener("visibilitychange", () => { if (L.editor && !document.hidden && Date.now() - loadedAt > 6e4 && !$("dlg").open && !busy && !picked) refresh().catch(() => {}); });
   };
   const sel = (id, label, html) => `<select id="${id}" aria-label="${label}">${html}</select>`;
   // Called by the page once its helpers exist, before it wires up the filters; returns the extra filter ids.
@@ -1071,13 +1255,11 @@ window.LIVE = (() => {
     $("fSort").insertAdjacentHTML("afterend", `<button type="button" class="ib" id="lMoreF" aria-expanded="false">More filters</button>`);
     $("count").insertAdjacentHTML("afterend", `<span class="tools"><button type="button" class="ib" id="lSel" aria-pressed="false" hidden>Select</button><span class="seg2" id="lView" role="group" aria-label="View"><button type="button" data-v="cards">Cards</button><button type="button" data-v="table">Table</button><button type="button" data-v="kanban" id="lViewKanban" hidden>Kanban</button></span></span>`);
     document.body.insertAdjacentHTML("beforeend", `<div id="toast" popover="manual"></div>
-      <div id="lBulk" role="region" aria-label="Change selected cars" hidden><b id="lN"></b><select id="bPath" aria-label="Set path"><option value="">Set path…</option>${opts(PATHS)}</select><select id="bStage" aria-label="Set stage"><option value="">Set stage…</option>${opts(STAGES)}</select><button type="button" class="ib need1" id="bToOur">&rarr; Our Yard</button><button type="button" class="ib need1" id="bToOther">&rarr; Other Yard</button><button type="button" class="ib need1" id="bSpot">Set spot</button><button type="button" class="ib need1" id="bClear">Cleared to sell</button><button type="button" class="ib" id="lAll">Select all showing</button><button type="button" class="ib" id="lStop">Done</button></div>
+      <div id="lBulk" role="region" aria-label="Change selected cars" hidden><b id="lN"></b><select id="bPath" aria-label="Set path"><option value="">Set path…</option>${opts(PATHS)}</select><select id="bStage" aria-label="Set stage"><option value="">Set stage…</option>${opts(STAGES)}</select><button type="button" class="ib need1" id="bToOur">&rarr; In-Sheet</button><button type="button" class="ib need1" id="bToOther">&rarr; Out-Sheet</button><button type="button" class="ib need1" id="bSpot">Set spot</button><button type="button" class="ib need1" id="bClear">Cleared to sell</button><button type="button" class="ib" id="lAll">Select all showing</button><button type="button" class="ib" id="lStop">Done</button></div>
       <div id="lCardMenu" popover role="menu" aria-label="Vehicle actions"></div>
       <dialog id="lSpotDlg" class="small" aria-labelledby="lSpotT"><h2 id="lSpotT">Yard spot</h2><p id="lSpotSub"></p><form id="lSpotF" style="display:grid;gap:12px"><label style="display:grid;gap:4px;font-size:13px;color:var(--mute)">Location / Row / Bay<input id="lSpotIn" autocomplete="off" placeholder="e.g. Row B-12, Bay 2, North Fence" style="font:inherit;font-size:16px;color:var(--ink);width:100%;min-height:42px;border:1px solid var(--line2);border-radius:10px;padding:8px 10px;background:#fff"></label><div class="row" style="margin:0;justify-content:flex-end"><button type="button" class="ib" id="lSpotClr" style="margin-right:auto" hidden>Clear spot</button><button type="button" class="ib" id="lSpotNo">Cancel</button><button class="ib pri" id="lSpotGo">Save spot</button></div></form></dialog>
       <dialog id="lRmDlg" class="small" aria-labelledby="lRmT"><h2 id="lRmT">Remove car from catalogue?</h2><p id="lRmSub"></p><div class="row" style="margin:0;justify-content:flex-end"><button type="button" class="ib" id="lRmNo">Cancel</button><button type="button" class="ib del-pri" id="lRmGo">Remove car</button></div></dialog>
-      <input type="file" id="lCamIn" accept="image/*" capture="environment" hidden><input type="file" id="lPickIn" accept="image/*" multiple hidden>
-      <dialog id="auth" class="small" aria-labelledby="aT"><h2 id="aT">Sign in to edit</h2><form id="aForm" style="display:grid;gap:12px"><label>Email<input id="aMail" type="email" autocomplete="username" required></label><label>Password<input id="aPass" type="password" autocomplete="current-password" required></label><p class="err" id="aErr" role="alert"></p><div class="row" style="margin:0"><button class="ib pri" id="aGo">Sign in</button><button type="button" class="ib" id="aNo">Cancel</button></div></form></dialog>
-      <dialog id="move" class="small" aria-labelledby="mT"><h2 id="mT">Move the old catalogue in</h2><p>Copies the cars and photos from Maz's link into this one. Best on a computer with good internet. If it stops, press the button again and it carries on.</p><progress id="mBar" value="0" max="1"></progress><p id="mSay" role="status">Start with 3 cars to check it works.</p><div class="row" style="margin:0"><button class="ib pri" id="mTry">Move 3 cars</button><button class="ib" id="mAll">Move everything</button><button class="ib" id="mStop">Stop / close</button></div></dialog>`);
+      <input type="file" id="lCamIn" accept="image/*" capture="environment" hidden><input type="file" id="lPickIn" accept="image/*" multiple hidden>`);
     // Esc or a tap outside must not throw away a half-filled new car.
     $("dlg").addEventListener("cancel", e => { if (dirty && !leave()) e.preventDefault(); });
     $("dlg").addEventListener("click", e => { if (e.target.id === "dlg" && dirty && !leave()) e.stopImmediatePropagation(); }, true);

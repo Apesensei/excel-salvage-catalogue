@@ -1,15 +1,15 @@
 // Editor-only Parts-Shop Lifecycle Inventory OS (Vehicles Stage Filter/Kanban, Parts Warehouse, P&L & Sales Ledger).
 // Excel Auto Salvage Halifax — Whole-Car Batch Teardown, Unified Parts Warehouse, Nova Scotia 14% HST & True Net P&L.
-// Strictly Supabase-backed (vehicle_lifecycle_v1 + pulled_parts_inventory_v1); all vehicles start cleanly "In Yard" ($0).
+// Strictly Supabase-backed (vehicle_lifecycle + pulled_parts_inventory); all vehicles start cleanly "In Yard" ($0).
 window.LC = (() => {
   let ctx = null;
   let ready = false;
-  const LC_TABLE = "vehicle_lifecycle_v1";
-  const PPI_TABLE = "pulled_parts_inventory_v1";
-  const CVP_TABLE = "car_verified_parts_v1";
-  const lcMap = new Map();      // car_id -> vehicle_lifecycle_v1 row
-  const invMap = new Map();     // `${car_id}::${part_key}` -> pulled_parts_inventory_v1 row
-  const cvpMap = new Map();     // car_id -> array of car_verified_parts_v1 rows
+  const LC_TABLE = "vehicle_lifecycle";
+  const PPI_TABLE = "pulled_parts_inventory";
+  const CVP_TABLE = "car_verified_parts";
+  const lcMap = new Map();      // car_id -> vehicle_lifecycle row
+  const invMap = new Map();     // `${car_id}::${part_key}` -> pulled_parts_inventory row
+  const cvpMap = new Map();     // car_id -> array of car_verified_parts rows
   const missingCols = { [LC_TABLE]: new Set(), [PPI_TABLE]: new Set() };
   const warnedMissingSchema = new Set();
   const splittingCars = new Set();
@@ -293,11 +293,11 @@ window.LC = (() => {
     return "Other";
   }
 
-  async function fetchAllRows(table) {
+  async function fetchAllRows(table, orderCol = "id") {
     const all = [];
     const pageSize = 1000;
-    for (let from = 0; from < 20000; from += pageSize) {
-      const { data, error } = await ctx.sb.from(table).select("*").order("id", { ascending: true }).range(from, from + pageSize - 1);
+    for (let from = 0; from < 50000; from += pageSize) {
+      const { data, error } = await ctx.sb.from(table).select("*").order(orderCol, { ascending: true }).range(from, from + pageSize - 1);
       if (error) return { data: null, error };
       const batch = data || [];
       all.push(...batch);
@@ -306,24 +306,56 @@ window.LC = (() => {
     return { data: all, error: null };
   }
 
-  async function refresh() {
-    lcMap.clear(); invMap.clear(); cvpMap.clear(); ready = false;
+  function populateCvpFromRows(rows) {
+    cvpMap.clear();
+    for (const r of rows || []) {
+      if (!cvpMap.has(r.car_id)) cvpMap.set(r.car_id, []);
+      cvpMap.get(r.car_id).push(r);
+    }
+  }
+
+  async function refresh(opts = {}) {
+    lcMap.clear(); invMap.clear();
+    if (!opts.skipVerifiedParts) cvpMap.clear();
+    ready = false;
     if (!ctx?.isEditor()) return;
-    const [lRes, pRes, cRes] = await Promise.all([
-      ctx.sb.from(LC_TABLE).select("*").limit(1000),
-      fetchAllRows(PPI_TABLE),
-      fetchAllRows(CVP_TABLE),
-    ]);
+    const valRows = window.VAL?.getAllVerifiedParts?.();
+    const needCvpFetch = !opts.skipVerifiedParts && (!Array.isArray(valRows) || !valRows.length);
+    const reqs = [
+      fetchAllRows(LC_TABLE, "car_id"),
+      fetchAllRows(PPI_TABLE, "id"),
+    ];
+    if (needCvpFetch) reqs.push(fetchAllRows(CVP_TABLE, "id"));
+    const [lRes, pRes, cRes] = await Promise.all(reqs);
     if (lRes.error || pRes.error) { ready = false; return; }
     ready = true;
     for (const r of lRes.data || []) lcMap.set(r.car_id, r);
     for (const r of pRes.data || []) invMap.set(`${r.car_id}::${r.part_key}`, r);
-    if (!cRes.error && cRes.data) {
-      for (const r of cRes.data) {
-        if (!cvpMap.has(r.car_id)) cvpMap.set(r.car_id, []);
-        cvpMap.get(r.car_id).push(r);
-      }
+    if (!opts.skipVerifiedParts) {
+      if (Array.isArray(valRows) && valRows.length) populateCvpFromRows(valRows);
+      else if (cRes && !cRes.error && cRes.data) populateCvpFromRows(cRes.data);
     }
+  }
+
+  function getPartInventory(carId, partKey) {
+    return invMap.get(`${carId}::${partKey}`) || null;
+  }
+
+  function getCarInventoryMap(carId) {
+    const m = new Map();
+    const prefix = `${carId}::`;
+    for (const [k, v] of invMap.entries()) {
+      if (k.startsWith(prefix)) m.set(v.part_key, v);
+    }
+    return m;
+  }
+
+  function updatePartCache(carId, partKey, patch) {
+    const key = `${carId}::${partKey}`;
+    const cur = invMap.get(key);
+    if (!cur) return false;
+    invMap.set(key, { ...cur, ...patch });
+    return true;
   }
 
   // Defensive upsert: automatically strips any column not yet migrated (e.g. setup6 / setup7)
@@ -521,8 +553,7 @@ window.LC = (() => {
     const id = typeof c === "string" ? c : c.id;
     const car = typeof c === "string" ? findCar(id) : c;
     const r = lcMap.get(id);
-    const rawAcq = Number(r?.acquisition_cost_cad || 0);
-    const acqCost = rawAcq === 0 ? Number(ctx?.getPaidCost?.(id) || 0) : rawAcq;
+    const acqCost = Number(r?.acquisition_cost_cad || 0);
     return {
       car_id: id,
       lifecycle_stage: normalizeStage(r?.lifecycle_stage),
@@ -817,9 +848,6 @@ window.LC = (() => {
     if (row.lifecycle_stage !== prevStage) {
       ctx.syncCarStage?.(carId, mapToCarStage(row.lifecycle_stage));
     }
-    if (patch.acquisition_cost_cad !== undefined) {
-      await ctx.syncPaidCost?.(carId, row.acquisition_cost_cad);
-    }
     return true;
   }
 
@@ -959,7 +987,7 @@ window.LC = (() => {
   }
 
   async function setStage(carId, nextStageRaw, onDone) {
-    if (!ready) return ctx.toast("Run setup_v1_isolation.sql in Supabase first to activate V1 tables.");
+    if (!ready) return ctx.toast("Yard OS lifecycle tables are still loading — try again in a moment.");
     const nextStage = normalizeStage(nextStageRaw);
     if (nextStage === "in_yard") {
       const imp = carResetImpact(carId);
@@ -979,7 +1007,7 @@ window.LC = (() => {
   }
 
   async function savePart(partObj, patch, opts = {}) {
-    if (!ready) { ctx.toast("Run setup_v1_isolation.sql in Supabase first to activate V1 tables."); return false; }
+    if (!ready) { ctx.toast("Yard OS lifecycle tables are still loading — try again in a moment."); return false; }
     const car = findCar(partObj.car_id);
     const key = `${partObj.car_id}::${partObj.part_key}`;
     const latest = invMap.get(key) || partObj;
@@ -1067,7 +1095,7 @@ window.LC = (() => {
   }
 
   async function splitBundles(c, onDone) {
-    if (!ready) return ctx.toast("Run setup_v1_isolation.sql in Supabase first to activate V1 tables.");
+    if (!ready) return ctx.toast("Yard OS lifecycle tables are still loading — try again in a moment.");
     if (splittingCars.has(c.id)) return;
     const bundles = hasUnsplitBundles(c);
     if (!bundles.length) return ctx.toast("No un-split bundles on this vehicle.");
@@ -1570,7 +1598,7 @@ window.LC = (() => {
   }
 
   function openWholeCarTeardown(car, onDone) {
-    if (!ready) return ctx.toast("Run setup_v1_isolation.sql in Supabase first to activate V1 tables.");
+    if (!ready) return ctx.toast("Yard OS lifecycle tables are still loading — try again in a moment.");
     if (!car) return;
     if (tearingDownCars.has(car.id)) return;
     const st = getState(car);
@@ -1638,7 +1666,7 @@ window.LC = (() => {
   }
 
   function openPartEditDrawer(partObj, onDone) {
-    if (!ready) return ctx.toast("Run setup_v1_isolation.sql in Supabase first to activate V1 tables.");
+    if (!ready) return ctx.toast("Yard OS lifecycle tables are still loading — try again in a moment.");
     if (!partObj) return;
     const esc = ctx.esc;
     const key = `${partObj.car_id}::${partObj.part_key}`;
@@ -1997,10 +2025,10 @@ window.LC = (() => {
   }
 
   function openAddPartModal(carOrNull, onDone) {
-    if (!ready) return ctx.toast("Run setup_v1_isolation.sql in Supabase first to activate V1 tables.");
+    if (!ready) return ctx.toast("Yard OS lifecycle tables are still loading — try again in a moment.");
     const esc = ctx.esc;
     const cars = ownedCars().sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
-    if (!carOrNull && !cars.length) return ctx.toast("Add an owned vehicle first.");
+    if (!carOrNull && !cars.length) return ctx.toast("Add an In-Sheet vehicle first.");
 
     let dlg = document.getElementById("lcAddPartDlg");
     if (!dlg) {
@@ -2728,6 +2756,8 @@ window.LC = (() => {
     const st = normalizePartStatus(p.part_status);
     if (st !== "in_stock" && st !== "listed" && st !== "on_car") return false;
     if (isGonePart(p)) return false;
+    const carStage = getStage(p.car_id);
+    if (carStage === "crushed" || carStage === "closed_sold") return false;
     return true;
   }
 
@@ -2793,10 +2823,13 @@ window.LC = (() => {
     const catalogAll = [];
     let allCarsMatchCount = 0;
 
+    const ownedCount = ownedCarIds.size;
     for (const p of partsAll) {
       const st = normalizePartStatus(p.part_status);
-      const isStock = st === "in_stock" || st === "listed";
-      const isCatalogAvail = ownedCarIds.has(p.car_id) && st === "on_car" && !isGonePart(p);
+      const carStage = getStage(p.car_id);
+      const carRetired = carStage === "crushed" || carStage === "closed_sold";
+      const isStock = (st === "in_stock" || st === "listed") && !carRetired;
+      const isCatalogAvail = ownedCarIds.has(p.car_id) && st === "on_car" && !isGonePart(p) && !carRetired;
       const isAllCars = isSellableCatalogPart(p);
       if (!isStock && !isCatalogAvail && !isAllCars) continue;
       const hay = partSearchHaystack(p, carById);
@@ -2810,7 +2843,7 @@ window.LC = (() => {
     stockAll.sort((a, b) => (b.ask_cad - a.ask_cad) || a.sku.localeCompare(b.sku));
     const stockHits = stockAll.slice(0, 10);
 
-    // Section 2: AVAILABLE ON ALL 86 CARS (Audited Catalog) — top 12 matches
+    // Section 2: AVAILABLE ON IN-SHEET CARS (Audited Catalog) — top 12 matches
     catalogAll.sort((a, b) =>
       (Number(b.ask_cad || b.recommended_cad || 0) - Number(a.ask_cad || a.recommended_cad || 0)) ||
       a.car_id.localeCompare(b.car_id, undefined, { numeric: true }) ||
@@ -2846,7 +2879,7 @@ window.LC = (() => {
 
     const catalogSec = catalogHits.length ? `
       <div class="lc-bd-sec">
-        <div class="lc-bd-hdr">AVAILABLE ON ALL 86 CARS (Audited Catalog) <em>${catalogAll.length}</em></div>
+        <div class="lc-bd-hdr">AVAILABLE ON IN-SHEET CARS (${ownedCount} Audited) <em>${catalogAll.length}</em></div>
         ${catalogHits.map(p => {
           const estCad = Number(p.ask_cad || p.recommended_cad || 0);
           const priceTag = estCad > 0
@@ -2880,12 +2913,12 @@ window.LC = (() => {
 
     const viewAllFooter = allCarsMatchCount > 0 ? `
       <div style="padding:6px 4px 2px;border-top:1px solid var(--line);margin-top:4px">
-        <button type="button" class="ib pri" data-bdviewall="1" style="width:100%;height:34px;font-size:12.5px;justify-content:center">View all ${allCarsMatchCount} matching part${allCarsMatchCount === 1 ? "" : "s"} across all 86 cars &rarr;</button>
+        <button type="button" class="ib pri" data-bdviewall="1" style="width:100%;height:34px;font-size:12.5px;justify-content:center">View all ${allCarsMatchCount} matching part${allCarsMatchCount === 1 ? "" : "s"} across In-Sheet cars &rarr;</button>
       </div>` : "";
 
     drop.innerHTML = (stockSec || catalogSec)
       ? `${stockSec}${catalogSec}${viewAllFooter}`
-      : `<div class="lc-bd-empty">No stocked parts or catalog parts across all 86 cars match &ldquo;${esc(q)}&rdquo;.</div>`;
+      : `<div class="lc-bd-empty">No stocked parts or catalog parts across In-Sheet cars match &ldquo;${esc(q)}&rdquo;.</div>`;
     drop.hidden = false;
 
     const findStock = key => {
@@ -3181,9 +3214,9 @@ window.LC = (() => {
       if (partFilter === "active" && activeTotal === 0 && whCatFilter === "all" && whCarFilter === "all" && !q) {
         bodyEl.innerHTML = `<div class="box" style="text-align:center;padding:34px 20px">
           <h3 style="margin:0 0 6px;font-size:16px">Your Parts Warehouse Is Empty</h3>
-          <p class="hint" style="margin:0 auto 14px;max-width:480px">Strip a car in one shot to stock every good part into your unified Parts Warehouse, or browse all audited parts across all 86 cars.</p>
+          <p class="hint" style="margin:0 auto 14px;max-width:480px">Strip a car in one shot to stock every good part into your unified Parts Warehouse, or browse all audited parts across In-Sheet cars.</p>
           <div class="row" style="justify-content:center;gap:8px">
-            <button type="button" class="ib pri" id="lcEmptyAllCars">Browse All 86 Cars Catalog</button>
+            <button type="button" class="ib pri" id="lcEmptyAllCars">Browse All In-Sheet Cars Catalog</button>
             <button type="button" class="ib" id="lcEmptyGoVeh">Go to Vehicles &rarr; Dismantle</button>
             <button type="button" class="ib" id="lcEmptyAddPart">+ Add Part</button>
           </div>
@@ -3479,8 +3512,8 @@ window.LC = (() => {
     const esc = ctx.esc;
 
     if (!ready) {
-      host.innerHTML = `<div class="box" style="margin-top:16px"><h3>Activate V1.0 Parts-Shop Lifecycle &amp; Warehouse OS</h3>
-        <p class="hint" style="margin:0">Run <code>app/v1/setup_v1_isolation.sql</code> in your Supabase SQL Editor to enable isolated V1 tables (<code>vehicle_lifecycle_v1</code>, <code>pulled_parts_inventory_v1</code>, <code>car_valuations_v1</code>) without touching V0.</p></div>`;
+      host.innerHTML = `<div class="box" style="margin-top:16px"><h3>Parts-Shop Lifecycle &amp; Warehouse OS</h3>
+        <p class="hint" style="margin:0">Lifecycle and Parts Warehouse tables are loading or unavailable.</p></div>`;
       return;
     }
 
@@ -3578,14 +3611,14 @@ window.LC = (() => {
       host.innerHTML = `${takedownBar}${kpiHTML}
         <div class="lc-tb">
           <div class="lc-tbrow">
-            <input id="lcQ" class="lc-qin" type="search" aria-label="Search parts warehouse" value="${esc(lcSearch)}" placeholder="Search any part, OEM #, car, VIN, or buyer model across all 86 cars (e.g. sentra headlight, 2018 cruze bumper, Kona)...">
+            <input id="lcQ" class="lc-qin" type="search" aria-label="Search parts warehouse" value="${esc(lcSearch)}" placeholder="Search any part, OEM #, car, VIN, or buyer model across In-Sheet cars (e.g. sentra headlight, 2018 cruze bumper, Kona)...">
             <div class="lc-wh-filters">
               <select id="lcWhCat" class="lc-qsel" aria-label="Filter by part category">
                 <option value="all"${whCatFilter === "all" ? " selected" : ""}>All Categories</option>
                 ${PART_CATEGORIES.map(cat => `<option value="${esc(cat)}"${whCatFilter === cat ? " selected" : ""}>${esc(cat)}</option>`).join("")}
               </select>
               <select id="lcWhCar" class="lc-qsel" aria-label="Filter by donor car">
-                <option value="all"${whCarFilter === "all" ? " selected" : ""}>${partFilter === "all_cars" ? `All 86 Cars (${donorOptions.length})` : `All Dismantled Cars (${donorOptions.length})`}</option>
+                <option value="all"${whCarFilter === "all" ? " selected" : ""}>${partFilter === "all_cars" ? `All In-Sheet Cars (${donorOptions.length})` : `All Dismantled Cars (${donorOptions.length})`}</option>
                 ${donorOptions.map(d => `<option value="${esc(d.carId)}"${whCarFilter === d.carId ? " selected" : ""}>${esc(d.carId)}${d.car ? " · " + esc(ymmSafe(d.car)) : ""} (${d.count})</option>`).join("")}
               </select>
               ${hasFilters ? `<button type="button" class="ib" id="lcWhClear" style="height:34px;font-size:12px;padding:0 10px">&times; Clear</button>` : ""}
@@ -3594,7 +3627,7 @@ window.LC = (() => {
           </div>
           <div class="lc-pills">${[
             ["active", `In Warehouse (${cnt("active")})`],
-            ["all_cars", `All 86 Cars (Catalog &middot; ${cnt("all_cars")})`],
+            ["all_cars", `All In-Sheet Cars (Catalog &middot; ${cnt("all_cars")})`],
             ["unlisted", `Unlisted &middot; Ready to Post (${cnt("unlisted")})`],
             ["listed", `Listed (Ads Live) (${cnt("listed")})`],
             ["stale", `Stale (30d+) (${cnt("stale")})`],
@@ -3721,34 +3754,43 @@ window.LC = (() => {
   }
 
   function renderV1AuditLedgerHTML(c) {
-    const rows = cvpMap.get(c.id) || [];
-    if (!rows.length) return "";
+    const valRows = window.VAL?.getVerifiedParts?.(c.id);
+    const rows = (valRows && valRows.length) ? valRows : (cvpMap.get(c.id) || []);
+    if (!rows.length) {
+      return `<div class="box"><h3>Audited Parts Ledger</h3><p class="hint" style="margin:0">Not audited yet.</p></div>`;
+    }
     const esc = ctx.esc;
-    const visSum = rows.filter(r => r.pricing_mode === "fixed_verified").reduce((s, r) => s + Number(r.assigned_cad || 0), 0);
-    const loSum = rows.filter(r => r.pricing_mode === "range_recommended").reduce((s, r) => s + Number(r.low_cad || 0), 0);
-    const recSum = rows.filter(r => r.pricing_mode === "range_recommended").reduce((s, r) => s + Number(r.recommended_cad || 0), 0);
-    const hiSum = rows.filter(r => r.pricing_mode === "range_recommended").reduce((s, r) => s + Number(r.high_cad || 0), 0);
+    const isGone = r => r.verified_status === "Gone" || r.pricing_mode === "gone_zero";
+    const isNotSeen = r => !isGone(r) && (r.verified_status === "Not seen" || r.pricing_mode === "not_seen_verify");
+    const isFixedGood = r => !isGone(r) && !isNotSeen(r) && r.verified_status === "Likely good" && Number(r.assigned_cad) > 0;
+    const isRangeActive = r => !isGone(r) && !isNotSeen(r) && !isFixedGood(r);
+    const visSum = rows.filter(isFixedGood).reduce((s, r) => s + Number(r.assigned_cad || 0), 0);
+    const loSum = rows.filter(isRangeActive).reduce((s, r) => s + Number(r.low_cad || r.assigned_cad || 0), 0);
+    const recSum = rows.filter(isRangeActive).reduce((s, r) => s + Number(r.recommended_cad || r.assigned_cad || 0), 0);
+    const hiSum = rows.filter(isRangeActive).reduce((s, r) => s + Number(r.high_cad || r.assigned_cad || 0), 0);
     const liveCnt = rows.filter(r => r.pricing_source === "live_car_part_canada").length;
-    const goneCnt = rows.filter(r => r.pricing_mode === "gone_zero").length;
-    const nsCnt = rows.filter(r => r.pricing_mode === "not_seen_verify").length;
+    const goneCnt = rows.filter(isGone).length;
+    const nsCnt = rows.filter(isNotSeen).length;
 
     const modeBadge = r => {
-      if (r.pricing_mode === "fixed_verified") return `<span class="chip good">Likely good (${esc(r.ara_grade)})</span>`;
-      if (r.pricing_mode === "range_recommended") return `<span class="chip ${r.verified_status === "Suspect" ? "warn" : "info"}">${esc(r.verified_status)}</span>`;
-      if (r.pricing_mode === "gone_zero") return `<span class="chip bad">Gone · $0</span>`;
-      return `<span class="chip">Not seen · Verify</span>`;
+      if (isGone(r)) return `<span class="chip bad">Gone · $0</span>`;
+      if (isNotSeen(r)) return `<span class="chip">Not seen · Verify</span>`;
+      if (r.verified_status === "Likely good") return `<span class="chip good">Likely good (${esc(r.ara_grade)})</span>`;
+      return `<span class="chip ${r.verified_status === "Suspect" ? "warn" : "info"}">${esc(r.verified_status || "Not tested")}</span>`;
     };
     const priceCell = r => {
-      if (r.pricing_mode === "gone_zero") return `<span style="color:var(--bad)">$0</span>`;
+      if (isGone(r)) return `<span style="color:var(--bad)">$0</span>`;
       if (r.pricing_source === "live_car_part_no_ca_listings") return `<span class="pnote">$Call (0 CA)</span>`;
       if (r.pricing_source !== "live_car_part_canada") return `<span class="pnote">Verify / Core</span>`;
-      if (r.pricing_mode === "fixed_verified") return `<b style="color:var(--good)">${CAD(r.assigned_cad)}</b>`;
-      if (r.pricing_mode === "range_recommended") return `<b>${CAD(r.recommended_cad)}</b><div class="lc-comp-hint">${CAD(r.low_cad)}&ndash;${CAD(r.high_cad)}</div>`;
-      return `<span class="pnote">${CAD(r.low_cad)}&ndash;${CAD(r.high_cad)}</span>`;
+      if (isNotSeen(r)) return r.low_cad != null && r.high_cad != null ? `<span class="pnote">${CAD(r.low_cad)}&ndash;${CAD(r.high_cad)}</span>` : (Number(r.assigned_cad) > 0 ? `<span class="pnote">${CAD(r.assigned_cad)}</span>` : `<span class="pnote">Verify</span>`);
+      if (isFixedGood(r)) return `<b style="color:var(--good)">${CAD(r.assigned_cad)}</b>`;
+      if (r.recommended_cad != null) return `<b>${CAD(r.recommended_cad)}</b><div class="lc-comp-hint">${CAD(r.low_cad)}&ndash;${CAD(r.high_cad)}</div>`;
+      if (Number(r.assigned_cad) > 0) return `<b>${CAD(r.assigned_cad)}</b>`;
+      return `<span class="pnote">Verify</span>`;
     };
 
     return `<details class="box parts" style="margin-top:0">
-      <summary>V1.0 Full Audited Parts Ledger <em>${rows.length} parts · ${liveCnt} live Car-Part CA · Combined ${CAD(visSum + recSum)}</em></summary>
+      <summary>Full Audited Parts Ledger <em>${rows.length} parts · ${liveCnt} live Car-Part CA · Combined ${CAD(visSum + recSum)}</em></summary>
       <div class="kv" style="margin:10px 0 12px;padding:10px 12px;background:var(--bg);border-radius:10px">
         <div><span>Visually Verified (Fixed CAD)</span><div style="font-weight:700;color:var(--good)">${CAD(visSum)}</div></div>
         <div><span>Untested / Suspect (Rec CAD)</span><div style="font-weight:700;color:var(--warn)">${CAD(recSum)} <small style="font-weight:500;color:var(--mute)">(${CAD(loSum)}&ndash;${CAD(hiSum)})</small></div></div>
@@ -3788,7 +3830,7 @@ window.LC = (() => {
 
   function renderCarTab(c) {
     const esc = ctx.esc;
-    if (!ready) return `<div class="box"><h3>Teardown &amp; Parts</h3><p class="hint" style="margin:0">Run <code>app/v1/setup_v1_isolation.sql</code> in Supabase to activate isolated V1 tables (<code>vehicle_lifecycle_v1</code> &amp; <code>pulled_parts_inventory_v1</code>) without touching V0.</p></div>`;
+    if (!ready) return `<div class="box"><h3>Teardown &amp; Parts</h3><p class="hint" style="margin:0">Lifecycle and Parts Warehouse tables are loading or unavailable.</p></div>`;
     if (inlineTeardownCarId && inlineTeardownCarId !== c.id) {
       inlineTeardownCarId = null;
     }
@@ -3797,8 +3839,8 @@ window.LC = (() => {
     if (!c.sheet_match?.yard_id) {
       const hasLogged = lcMap.has(c.id) || [...invMap.values()].some(r => r.car_id === c.id);
       otherYardNotice = `<div class="box">
-        <h3>Other Yard (Background Vehicle)</h3>
-        <p class="hint" style="margin:0 0 12px">This vehicle is currently in <b>Other Yard (Background)</b>. Switch <b>Inventory Yard</b> to <b>Our Owned</b> on the Summary tab to track dismantling, Parts Warehouse inventory, and sales.</p>
+        <h3>Out-Sheet (Background Vehicle)</h3>
+        <p class="hint" style="margin:0 0 12px">This vehicle is currently <b>Out-Sheet</b>. Switch <b>Inventory List</b> to <b>In-Sheet</b> on the Summary tab to track dismantling, Parts Warehouse inventory, and sales.</p>
         <button type="button" class="ib pri" data-go="Summary">Go to Summary &rarr;</button>
       </div>`;
       if (!hasLogged) return otherYardNotice;
@@ -3845,7 +3887,7 @@ window.LC = (() => {
       ${otherYardNotice}
       ${heroDecide}
       <div class="box">
-        <h3>Vehicle Lifecycle Stage <small>Saves live to Supabase (V1.0 isolated)</small></h3>
+        <h3>Vehicle Lifecycle Stage <small>Saves live to Supabase</small></h3>
         <div class="seg" id="lcStepper">${STAGES.map(s => `<button type="button" data-lcset="${s.id}" aria-pressed="${stage === s.id}">${s.short}</button>`).join("")}</div>
       </div>
       <div class="split">
@@ -3923,7 +3965,6 @@ window.LC = (() => {
           }).join("")}</tbody></table></div>` : `<p class="hint">No parts listed yet. Click <b>Dismantle Whole Car</b> or <b>+ Add Part</b> to stock parts in the warehouse.</p>`}
       </div>
       ${renderV1AuditLedgerHTML(c)}
-      ${renderLegacyPanelAuditHTML(c)}
     `;
   }
 
@@ -4080,14 +4121,14 @@ window.LC = (() => {
         }
         rtPending = false;
         try {
-          await refresh();
+          await refresh({ skipVerifiedParts: true });
           renderNav();
         } catch {}
       }, 450);
     };
     try {
       rtChannel = ctx.sb
-        .channel("lc-yard-os-v1-realtime")
+        .channel("lc-yard-os-realtime")
         .on("postgres_changes", { event: "*", schema: "public", table: LC_TABLE }, scheduleSync)
         .on("postgres_changes", { event: "*", schema: "public", table: PPI_TABLE }, scheduleSync)
         .subscribe();
@@ -4109,6 +4150,10 @@ window.LC = (() => {
     normalizePartStatus,
     getStage,
     getStageInfo,
+    getState,
+    getPartInventory,
+    getCarInventoryMap,
+    updatePartCache,
     matchStage,
     getWorkspace,
     getWorkspaceHash: () => buildWorkspaceHash(workspace),
