@@ -1086,3 +1086,19 @@ select::picker-icon{display:none}
   body:has(#dlg[open]) :is(#grid,#lcHost){display:none!important}
   body,dialog,.db{background:#fff!important;color:#000!important;position:static!important;width:auto!important;height:auto!important;max-height:none!important;overflow:visible!important}
 }
+
+/* Valuation V2 Controls (Shop Mode / Yard Mode, Brakes, Per-Part Cond & Shop Inputs) */
+.val-econ.v2{flex-direction:column;align-items:stretch;gap:8px;padding:10px 13px}
+.val-erow{display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center}
+.val-brakes{display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center;padding-top:7px;border-top:1px solid var(--line);font-size:12px}
+.val-brakes label{display:flex;align-items:center;gap:5px;cursor:pointer;color:var(--ink);font-weight:550;white-space:nowrap}
+.val-brakes input[type=checkbox]{width:15px;height:15px;accent-color:var(--ink);margin:0}
+.val-v2inputs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding-top:8px;border-top:1px solid var(--line)}
+.val-v2inputs label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;font-weight:650;color:var(--mute)}
+.val-v2inputs input{width:100%;height:34px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:#fff;color:var(--ink);font:600 13px/1 inherit;font-variant-numeric:tabular-nums}
+.val-condbtn{cursor:pointer;border:1px solid var(--line2);background:#fff;font-weight:700}
+.val-condbtn:hover{border-color:var(--ink)}
+@media(max-width:700px){
+  .val-v2inputs{grid-template-columns:1fr}
+  .val-v2inputs input{font-size:16px;height:40px}
+}
